@@ -59,6 +59,77 @@ export interface QueuedMatch {
   game: string;
 }
 
+export type TournamentOwner = "ruby" | "browser" | "manual";
+
+export type QueueManagerStatus =
+  | "initializing"
+  | "playing"
+  | "waiting_entrants"
+  | "waiting_reset"
+  | "empty"
+  | "blocked"
+  | "submitting"
+  | "advancing";
+
+export interface TournamentOwnership {
+  owner: TournamentOwner;
+  generation: string;
+  updatedAt: string;
+}
+
+export interface QueueManagerState {
+  tournamentId: string;
+  tournamentUrl: string;
+  streamName: string;
+  currentSetId: string;
+  lastGameId: string;
+  queueOrder?: string[];
+  submittedSetIds?: string[];
+  status: QueueManagerStatus;
+  grandFinalReset: boolean;
+  activationId?: string;
+}
+
+export interface GrandFinalResetContext {
+  tournamentId: string;
+  phaseGroupId: string;
+  submittedSetId: string;
+  players: [Player, Player];
+}
+
+export interface SubmittedGame {
+  winnerId: string;
+  gameNum: number;
+}
+
+export interface PendingSubmission {
+  id: string;
+  setId: string;
+  tournamentId: string;
+  tournamentUrl: string;
+  streamName: string;
+  winnerId: string;
+  loserId: string;
+  winnerScore: number;
+  loserScore: number;
+  players: [Player, Player];
+  gameData: SubmittedGame[];
+  grandFinalReset: boolean;
+  needsReset: boolean;
+  phaseGroupId: string;
+  gameId: string;
+  createdAt: string;
+}
+
+export interface ConfirmedSubmission {
+  id: string;
+  setId: string;
+  winnerId: string;
+  winnerScore: number;
+  loserScore: number;
+  confirmedAt: string;
+}
+
 export interface Scoreboard {
   players: [Player, Player];
   commentators: Commentator[];
@@ -67,6 +138,30 @@ export interface Scoreboard {
   streamUrl: string;
   isTeams: boolean;
   startGGUri: string | undefined;
+
+  tournamentOwnership?: TournamentOwnership;
+  queueManager?: QueueManagerState;
+  grandFinalResetContext?: GrandFinalResetContext;
+  pendingSubmission?: PendingSubmission;
+  lastSubmission?: ConfirmedSubmission;
+}
+
+export interface ScoreboardConfiguration {
+  scoreboardName: string;
+  streamUrl: string;
+  isTeams: boolean;
+}
+
+export interface ScoreboardContext {
+  scoreboardId: string;
+  tournamentUrl: string;
+  streamName: string;
+  owner: TournamentOwner | null;
+  ownershipGeneration: string;
+  tournamentId: string;
+  currentSetId: string;
+  activationId: string;
+  entrantIds: string[];
 }
 
 export interface Teammate {
