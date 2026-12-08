@@ -1,9 +1,10 @@
+import type { Unsubscribe } from "firebase/database";
+
 import {
   subscribeScoreboard,
   adjustScore,
   clearScores,
   swapPlayerSides,
-  toggleLosers,
   updatePlayerField,
   updateCommentatorField,
   updateGameField,
@@ -13,6 +14,13 @@ import {
   type EditableCommentatorField,
   type EditableGameField,
 } from "./scoreboardService";
+
+import {
+  setPlayerScore,
+  setPlayerLosersStatus,
+  updateTeammateName,
+  rotateTeamPlayer,
+} from "./scoreboardActions";
 
 import {
   captureScoreboardContext,
@@ -27,51 +35,40 @@ import type {
   Commentator,
 } from "./types";
 
-import type { Unsubscribe } from "firebase/database";
-
 type WriteOperation = () => Promise<Scoreboard>;
 
-type LocalEdit = (
-  scoreboard: Scoreboard,
-) => Scoreboard;
+type LocalEdit = (scoreboard: Scoreboard) => Scoreboard;
 
-type ErrorHandler = (
-  error: Error,
-) => void;
+type ErrorHandler = (error: Error) => void;
 
-type DataHandler = (
-  scoreboard: Scoreboard | null,
-) => void;
+type DataHandler = (scoreboard: Scoreboard | null) => void;
 
 interface PendingEdit {
   key: string;
-  revision: number;
   context: ScoreboardContext | null;
   apply: LocalEdit;
   write: WriteOperation;
   timer: ReturnType<typeof setTimeout> | null;
+  promise: Promise<void> | null;
 }
 
 export class ScoreboardSync {
   private scoreboardId = "";
-
   private remote: Scoreboard | null = null;
-
   private unsubscribe: Unsubscribe | null = null;
 
-  private pending = new Map<
-    string,
-    PendingEdit
-  >();
-
-  private revision = 0;
+  private pending = new Map<string, PendingEdit>();
 
   private generation = 0;
-
+  private snapshotRevision = 0;
   private disposed = false;
 
-  private writeChain: Promise<void> =
-    Promise.resolve();
+  private initialReject:
+    ((error: Error) => void) | null = null;
+
+  private writeChain: Promise<void> = Promise.resolve();
+
+  private writeFailure: Error | null = null;
 
   constructor(
     private readonly onData: DataHandler,
@@ -88,10 +85,13 @@ export class ScoreboardSync {
 
     await this.flush();
 
+    if (this.disposed) {
+      return;
+    }
+
     this.detach();
 
     this.scoreboardId = scoreboardId;
-
     this.remote = null;
 
     this.onData(null);
@@ -102,49 +102,86 @@ export class ScoreboardSync {
 
     const generation = this.generation;
 
-    this.unsubscribe = subscribeScoreboard(
-      scoreboardId,
+    await new Promise<void>((resolve, reject) => {
+      let initialized = false;
 
-      (scoreboard) => {
-        if (
-          this.disposed ||
-          generation !== this.generation
-        ) {
-          return;
-        }
+      this.initialReject = reject;
 
-        if (!scoreboard) {
-          this.remote = null;
+      try {
+        this.unsubscribe = subscribeScoreboard(
+          scoreboardId,
 
-          this.cancelPending();
+          (scoreboard) => {
+            if (
+              this.disposed ||
+              generation !== this.generation
+            ) {
+              return;
+            }
 
-          this.onData(null);
+            if (!scoreboard) {
+              this.remote = null;
+              this.cancelPending();
+              this.onData(null);
 
-          return;
-        }
+              const error = new Error(
+                "The selected scoreboard does not exist.",
+              );
 
-        this.receive(scoreboard);
-      },
+              if (!initialized) {
+                initialized = true;
+                this.initialReject = null;
+                reject(error);
+              } else {
+                this.onError(error);
+              }
 
-      (error) => {
-        if (
-          this.disposed ||
-          generation !== this.generation
-        ) {
-          return;
-        }
+              return;
+            }
 
-        this.onError(error);
-      },
-    );
+            this.snapshotRevision += 1;
+
+            this.receive(scoreboard);
+
+            if (!initialized) {
+              initialized = true;
+              this.initialReject = null;
+              resolve();
+            }
+          },
+
+          (error) => {
+            if (
+              this.disposed ||
+              generation !== this.generation
+            ) {
+              return;
+            }
+
+            this.remote = null;
+            this.cancelPending();
+            this.onData(null);
+
+            if (!initialized) {
+              initialized = true;
+              this.initialReject = null;
+              reject(error);
+            } else {
+              this.onError(error);
+            }
+          },
+        );
+      } catch (error) {
+        this.initialReject = null;
+        reject(error);
+      }
+    });
   }
 
   public getRemote(): Scoreboard | null {
-    if (!this.remote) {
-      return null;
-    }
-
-    return this.clone(this.remote);
+    return this.remote
+      ? this.clone(this.remote)
+      : null;
   }
 
   public getDisplayed(): Scoreboard | null {
@@ -178,26 +215,19 @@ export class ScoreboardSync {
     return this.pending.size > 0;
   }
 
-  // Receiving Firebase data never queues writes.
+  // Incoming state: never initiates persistence.
 
-  private receive(
-    scoreboard: Scoreboard,
-  ): void {
+  private receive(scoreboard: Scoreboard): void {
     this.remote = this.clone(scoreboard);
 
     this.removeStaleEdits();
-
     this.publish();
   }
 
   private publish(): void {
-    if (this.disposed) {
-      return;
+    if (!this.disposed) {
+      this.onData(this.getDisplayed());
     }
-
-    this.onData(
-      this.getDisplayed(),
-    );
   }
 
   private removeStaleEdits(): void {
@@ -210,24 +240,20 @@ export class ScoreboardSync {
     let removed = false;
 
     for (const [key, edit] of this.pending) {
-      if (!edit.context) {
-        continue;
-      }
-
       if (
+        edit.context &&
         !sameScoreboardContext(
           edit.context,
           current,
         )
       ) {
         this.cancel(key);
-
         removed = true;
       }
     }
 
     if (removed) {
-      this.onError(
+      this.recordFailure(
         new Error(
           "Pending player or game edits were discarded " +
           "because the active match changed.",
@@ -236,11 +262,9 @@ export class ScoreboardSync {
     }
   }
 
-  // Deliberate operator edits
+  // Debounced player metadata.
 
-  public editPlayer<
-    K extends EditablePlayerField,
-  >(
+  public editPlayer<K extends EditablePlayerField>(
     side: PlayerSide,
     field: K,
     value: Player[K],
@@ -249,25 +273,17 @@ export class ScoreboardSync {
 
     this.schedule({
       key: `players/${side}/${field}`,
-
       context,
 
-      apply: (scoreboard) => {
-        const players: [Player, Player] = [
-          { ...scoreboard.players[0] },
-          { ...scoreboard.players[1] },
-        ];
-
-        players[side] = {
-          ...players[side],
-          [field]: value,
-        };
-
-        return {
-          ...scoreboard,
-          players,
-        };
-      },
+      apply: (scoreboard) =>
+        this.patchPlayer(
+          scoreboard,
+          side,
+          (player) => ({
+            ...player,
+            [field]: value,
+          }),
+        ),
 
       write: () =>
         updatePlayerField(
@@ -279,6 +295,46 @@ export class ScoreboardSync {
     });
   }
 
+  public editTeammate(
+    side: PlayerSide,
+    index: number,
+    name: string,
+  ): void {
+    const context = this.getContext();
+
+    this.schedule({
+      key: `players/${side}/teammates/${index}/name`,
+      context,
+
+      apply: (scoreboard) =>
+        this.patchPlayer(
+          scoreboard,
+          side,
+          (player) => ({
+            ...player,
+
+            teammates: (player.teammates ?? []).map(
+              (teammate, position) =>
+                position === index
+                  ? {
+                      ...teammate,
+                      name,
+                    }
+                  : teammate,
+            ),
+          }),
+        ),
+
+      write: () =>
+        updateTeammateName(
+          context,
+          side,
+          index,
+          name,
+        ),
+    });
+  }
+
   public editCommentator<
     K extends EditableCommentatorField,
   >(
@@ -286,8 +342,7 @@ export class ScoreboardSync {
     field: K,
     value: Commentator[K],
   ): void {
-    const scoreboardId =
-      this.scoreboardId;
+    const scoreboardId = this.scoreboardId;
 
     if (!scoreboardId || !this.remote) {
       throw new Error(
@@ -297,7 +352,6 @@ export class ScoreboardSync {
 
     this.schedule({
       key: `commentators/${index}/${field}`,
-
       context: null,
 
       apply: (scoreboard) => ({
@@ -332,7 +386,6 @@ export class ScoreboardSync {
 
     this.schedule({
       key: `gameInfo/${field}`,
-
       context,
 
       apply: (scoreboard) => ({
@@ -353,20 +406,16 @@ export class ScoreboardSync {
     });
   }
 
-  // Immediate transactional operations
+  // Immediate transactional operations.
 
   public increment(
     side: PlayerSide,
   ): Promise<void> {
     const context = this.getContext();
 
-    return this.enqueue(async () => {
-      await adjustScore(
-        context,
-        side,
-        1,
-      );
-    });
+    return this.run(() =>
+      adjustScore(context, side, 1),
+    );
   }
 
   public decrement(
@@ -374,34 +423,64 @@ export class ScoreboardSync {
   ): Promise<void> {
     const context = this.getContext();
 
-    return this.enqueue(async () => {
-      await adjustScore(
+    return this.run(() =>
+      adjustScore(context, side, -1),
+    );
+  }
+
+  public setScore(
+    side: PlayerSide,
+    score: number,
+  ): Promise<void> {
+    const context = this.getContext();
+
+    return this.run(() =>
+      setPlayerScore(
         context,
         side,
-        -1,
-      );
-    });
+        score,
+      ),
+    );
   }
 
   public clearScores(): Promise<void> {
     const context = this.getContext();
 
-    return this.enqueue(async () => {
-      await clearScores(context);
-    });
+    return this.run(() =>
+      clearScores(context),
+    );
   }
 
-  public toggleLosers(
+  public setLosers(
     side: PlayerSide,
+    value: boolean,
   ): Promise<void> {
     const context = this.getContext();
 
-    return this.enqueue(async () => {
-      await toggleLosers(
+    return this.run(() =>
+      setPlayerLosersStatus(
         context,
         side,
-      );
-    });
+        value,
+      ),
+    );
+  }
+
+  public async rotateTeammates(
+    side: PlayerSide,
+    eliminate = false,
+  ): Promise<void> {
+    const context = this.getContext();
+
+    await this.flush();
+
+    await this.run(() =>
+      rotateTeamPlayer(
+        context,
+        side,
+        eliminate,
+      ),
+    );
   }
 
   public async swapSides(): Promise<void> {
@@ -409,33 +488,57 @@ export class ScoreboardSync {
 
     await this.flush();
 
-    await this.enqueue(async () => {
-      await swapPlayerSides(
-        context,
-      );
-    });
+    await this.run(() =>
+      swapPlayerSides(context),
+    );
   }
 
   public async swapCommentators(): Promise<void> {
-    const scoreboardId =
-      this.scoreboardId;
+    const scoreboardId = this.scoreboardId;
 
     await this.flush();
 
-    await this.enqueue(async () => {
-      await swapCommentatorSides(
-        scoreboardId,
-      );
+    await this.run(() =>
+      swapCommentatorSides(scoreboardId),
+    );
+  }
+
+  // Used for explicit tournament transitions.
+
+  public run(
+    operation: WriteOperation,
+  ): Promise<void> {
+    return this.enqueue(async () => {
+      await this.executeWrite(operation);
     });
   }
 
-  // Field-specific debouncing
+  private async executeWrite(
+    operation: WriteOperation,
+  ): Promise<void> {
+    const generation = this.generation;
+    const revision = this.snapshotRevision;
+
+    const confirmed = await operation();
+
+    if (
+      this.disposed ||
+      generation !== this.generation
+    ) {
+      return;
+    }
+
+    // Do not overwrite a snapshot received while
+    // this transaction was in progress.
+    if (revision === this.snapshotRevision) {
+      this.receive(confirmed);
+    }
+  }
+
+  // Independent field debouncing.
 
   private schedule(
-    input: Omit<
-      PendingEdit,
-      "revision" | "timer"
-    >,
+    input: Omit<PendingEdit, "timer" | "promise">,
   ): void {
     if (this.disposed) {
       return;
@@ -443,40 +546,32 @@ export class ScoreboardSync {
 
     this.cancel(input.key);
 
-    const revision = ++this.revision;
-
     const edit: PendingEdit = {
       ...input,
-      revision,
       timer: null,
+      promise: null,
     };
 
     edit.timer = setTimeout(() => {
-      void this.commit(
-        input.key,
-        revision,
+      void this.commit(edit).catch(
+        () => undefined,
       );
     }, this.debounceDelay);
 
-    this.pending.set(
-      input.key,
-      edit,
-    );
+    this.pending.set(edit.key, edit);
 
     this.publish();
   }
 
-  private async commit(
-    key: string,
-    revision: number,
+  private commit(
+    edit: PendingEdit,
   ): Promise<void> {
-    const edit = this.pending.get(key);
+    if (edit.promise) {
+      return edit.promise;
+    }
 
-    if (
-      !edit ||
-      edit.revision !== revision
-    ) {
-      return;
+    if (this.pending.get(edit.key) !== edit) {
+      return Promise.resolve();
     }
 
     if (edit.timer !== null) {
@@ -484,30 +579,23 @@ export class ScoreboardSync {
       edit.timer = null;
     }
 
-    await this.enqueue(async () => {
-      const current = this.pending.get(key);
-
-      if (
-        !current ||
-        current.revision !== revision
-      ) {
+    edit.promise = this.enqueue(async () => {
+      if (this.pending.get(edit.key) !== edit) {
         return;
       }
 
       try {
-        await edit.write();
+        await this.executeWrite(edit.write);
       } finally {
-        const latest = this.pending.get(key);
-
-        if (
-          latest?.revision === revision
-        ) {
-          this.pending.delete(key);
+        if (this.pending.get(edit.key) === edit) {
+          this.pending.delete(edit.key);
         }
 
         this.publish();
       }
     });
+
+    return edit.promise;
   }
 
   public async flush(): Promise<void> {
@@ -515,38 +603,63 @@ export class ScoreboardSync {
       this.pending.values(),
     );
 
-    for (const edit of edits) {
-      await this.commit(
-        edit.key,
-        edit.revision,
-      );
-    }
+    await Promise.allSettled(
+      edits.map((edit) =>
+        this.commit(edit),
+      ),
+    );
 
     await this.writeChain;
+
+    const failure = this.writeFailure;
+
+    this.writeFailure = null;
+
+    if (failure) {
+      throw failure;
+    }
   }
 
   private enqueue(
     operation: () => Promise<void>,
   ): Promise<void> {
-    this.writeChain = this.writeChain
-      .catch(() => undefined)
-      .then(async () => {
-        if (this.disposed) {
+    const generation = this.generation;
+
+    const result = this.writeChain.then(
+      async () => {
+        if (
+          this.disposed ||
+          generation !== this.generation
+        ) {
           return;
         }
 
-        try {
-          await operation();
-        } catch (error) {
-          this.onError(
-            error instanceof Error
-              ? error
-              : new Error(String(error)),
-          );
-        }
-      });
+        await operation();
+      },
+    );
 
-    return this.writeChain;
+    this.writeChain = result.catch(
+      (error: unknown) => {
+        this.recordFailure(error);
+      },
+    );
+
+    return result;
+  }
+
+  private recordFailure(
+    error: unknown,
+  ): void {
+    const normalized =
+      error instanceof Error
+        ? error
+        : new Error(String(error));
+
+    this.writeFailure = normalized;
+
+    if (!this.disposed) {
+      this.onError(normalized);
+    }
   }
 
   private cancel(key: string): void {
@@ -573,8 +686,15 @@ export class ScoreboardSync {
     this.generation += 1;
 
     this.unsubscribe?.();
-
     this.unsubscribe = null;
+
+    this.initialReject?.(
+      new Error(
+        "Scoreboard subscription cancelled.",
+      ),
+    );
+
+    this.initialReject = null;
 
     this.cancelPending();
   }
@@ -587,13 +707,29 @@ export class ScoreboardSync {
     this.remote = null;
   }
 
+  private patchPlayer(
+    scoreboard: Scoreboard,
+    side: PlayerSide,
+    mutation: (player: Player) => Player,
+  ): Scoreboard {
+    const players: [Player, Player] = [
+      { ...scoreboard.players[0] },
+      { ...scoreboard.players[1] },
+    ];
+
+    players[side] = mutation(players[side]);
+
+    return {
+      ...scoreboard,
+      players,
+    };
+  }
+
   private clone(
     scoreboard: Scoreboard,
   ): Scoreboard {
     return normalizeScoreboard(
-      JSON.parse(
-        JSON.stringify(scoreboard),
-      ),
+      JSON.parse(JSON.stringify(scoreboard)),
     );
   }
 }
