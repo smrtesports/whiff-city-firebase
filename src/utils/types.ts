@@ -77,26 +77,6 @@ export interface TournamentOwnership {
   updatedAt: string;
 }
 
-export interface BrowserSubmissionIntent {
-  setId: string;
-  winnerId: string;
-  loserId: string;
-  winnerScore: number;
-  loserScore: number;
-  grandFinalReset: boolean;
-  resetContext?: GrandFinalResetContext | null;
-  createdAt: string;
-  confirmedAt?: string;
-}
-
-export interface TournamentOperation {
-  id: string;
-  owner: "ruby" | "browser";
-  generation: string;
-  startedAt: string;
-  submission?: BrowserSubmissionIntent;
-}
-
 export interface QueueManagerState {
   tournamentId: string;
   tournamentUrl: string;
@@ -160,8 +140,6 @@ export interface Scoreboard {
   startGGUri: string | undefined;
 
   tournamentOwnership?: TournamentOwnership;
-  tournamentOperation?: TournamentOperation;
-  suspendedQueueManager?: QueueManagerState;
   queueManager?: QueueManagerState;
   grandFinalResetContext?: GrandFinalResetContext;
   pendingSubmission?: PendingSubmission;

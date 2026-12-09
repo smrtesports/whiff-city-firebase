@@ -13,9 +13,6 @@ import { firebase } from "./firebase";
 
 import {
   assertNoPendingSubmission,
-  assertNoBrowserOperation,
-  assertBrowserOperation,
-  effectiveTournamentOwner,
   assertScoreboardContext,
   isRecord,
   normalizeScore,
@@ -106,22 +103,18 @@ const validateSide = (
   }
 };
 
-export const assertPlayableMatch = (
+const assertPlayableMatch = (
   scoreboard: Scoreboard,
 ): void => {
   assertNoPendingSubmission(scoreboard);
-  assertNoBrowserOperation(scoreboard);
 
   const owner =
-    effectiveTournamentOwner(scoreboard);
+    scoreboard.tournamentOwnership?.owner;
 
-  if (!owner) {
-    throw new Error(
-      "Invalid tournament ownership.",
-    );
-  }
-
-  if (owner === "ruby") {
+  if (
+    owner === "ruby" ||
+    owner === "browser"
+  ) {
     const manager = scoreboard.queueManager;
 
     if (
@@ -137,6 +130,14 @@ export const assertPlayableMatch = (
         "No playable tournament match is loaded.",
       );
     }
+  } else if (
+    !owner &&
+    scoreboard.queueManager
+  ) {
+    throw new Error(
+      "Tournament ownership must be established " +
+      "before modifying managed scores.",
+    );
   }
 };
 
@@ -210,7 +211,7 @@ export const retrieveScoreboard = async (
 
 // Transaction infrastructure
 
-export const mutateScoreboard = async (
+const mutateScoreboard = async (
   scoreboardId: string,
   mutation: ScoreboardMutation,
 ): Promise<Scoreboard> => {
@@ -332,7 +333,6 @@ export const updateScoreboardConfiguration = async (
 
       if (streamChanged || teamModeChanged) {
         assertNoPendingSubmission(scoreboard);
-        assertNoBrowserOperation(scoreboard);
 
         if (
           scoreboard.tournamentOwnership?.owner === "ruby" ||
@@ -621,31 +621,32 @@ export const updateGameField = async (
   context: ScoreboardContext,
   field: EditableGameField,
   value: string,
-  operationId?: string,
 ): Promise<Scoreboard> => {
   return mutateScoreboard(
     context.scoreboardId,
 
     (scoreboard) => {
-      assertScoreboardContext(context, scoreboard);
+      assertScoreboardContext(
+        context,
+        scoreboard,
+      );
+
       assertNoPendingSubmission(scoreboard);
 
-      const owner =
-        effectiveTournamentOwner(scoreboard);
-
-      if (!owner || owner === "ruby") {
+      if (scoreboard.tournamentOwnership?.owner === "ruby") {
         throw new Error(
-          "The current game and round are managed externally.",
+          "The current game and round are managed " +
+          "by the Stream Deck service.",
         );
       }
 
-      if (operationId) {
-        assertBrowserOperation(
-          scoreboard,
-          operationId,
+      if (
+        !scoreboard.tournamentOwnership &&
+        scoreboard.queueManager
+      ) {
+        throw new Error(
+          "Tournament ownership must be established first.",
         );
-      } else {
-        assertNoBrowserOperation(scoreboard);
       }
 
       return {

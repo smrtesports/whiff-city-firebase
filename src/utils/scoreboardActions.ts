@@ -9,7 +9,6 @@ import { firebase } from "./firebase";
 
 import {
   assertNoPendingSubmission,
-  assertBrowserOperation,
   assertScoreboardContext,
   normalizeScore,
   normalizeScoreboard,
@@ -23,9 +22,8 @@ import type {
   GameInfo,
 } from "./types";
 
-import {
-  assertPlayableMatch,
-  type PlayerSide,
+import type {
+  PlayerSide,
 } from "./scoreboardService";
 
 type Mutation = (
@@ -44,16 +42,53 @@ const assertPlayerSide = (
 
 const assertBrowserQueueAccess = (
   scoreboard: Scoreboard,
-  operationId: string,
 ): void => {
   assertNoPendingSubmission(scoreboard);
-  assertBrowserOperation(
-    scoreboard,
-    operationId,
-  );
+
+  const owner =
+    scoreboard.tournamentOwnership?.owner;
+
+  if (
+    owner === "ruby" ||
+    owner === "manual" ||
+    (!owner && scoreboard.queueManager)
+  ) {
+    throw new Error(
+      "The browser does not own tournament management.",
+    );
+  }
 };
 
-const assertPlayerAccess = assertPlayableMatch;
+const assertPlayerAccess = (
+  scoreboard: Scoreboard,
+): void => {
+  assertNoPendingSubmission(scoreboard);
+
+  const owner =
+    scoreboard.tournamentOwnership?.owner;
+
+  if (
+    owner === "ruby" ||
+    owner === "browser" ||
+    (!owner && scoreboard.queueManager)
+  ) {
+    const manager = scoreboard.queueManager;
+
+    if (
+      !manager ||
+      manager.status !== "playing" ||
+      !manager.currentSetId ||
+      manager.tournamentUrl !==
+        scoreboard.startGGUri?.trim() ||
+      manager.streamName !==
+        scoreboard.streamUrl.trim()
+    ) {
+      throw new Error(
+        "No playable tournament match is loaded.",
+      );
+    }
+  }
+};
 
 const transact = async (
   context: ScoreboardContext,
@@ -271,13 +306,12 @@ export const rotateTeamPlayer = async (
 export const updateTournamentUrl = async (
   context: ScoreboardContext,
   url: string,
-  operationId: string,
 ): Promise<Scoreboard> => {
   return transact(
     context,
 
     (scoreboard) => {
-      assertBrowserQueueAccess(scoreboard, operationId);
+      assertBrowserQueueAccess(scoreboard);
 
       if (
         scoreboard.grandFinalResetContext &&
@@ -301,13 +335,12 @@ export const loadBrowserMatch = async (
   context: ScoreboardContext,
   players: [Player, Player],
   gameInfo: GameInfo,
-  operationId: string,
 ): Promise<Scoreboard> => {
   return transact(
     context,
 
     (scoreboard) => {
-      assertBrowserQueueAccess(scoreboard, operationId);
+      assertBrowserQueueAccess(scoreboard);
 
       return {
         ...scoreboard,
