@@ -151,59 +151,19 @@
     submittedSetIds.clear();
   };
 
-  const browserOwnsQueue = (
+  const canManageQueue = (
     scoreboard: Scoreboard | null,
   ): boolean => {
-    if (!scoreboard) {
-      return false;
-    }
-
-    const owner =
-      scoreboard.tournamentOwnership?.owner;
-
-    // Until ownership transfer is implemented,
-    // preserve the original browser-only mode.
-    return (
-      !scoreboard.pendingSubmission &&
-      !scoreboard.queueManager &&
-      (!owner || owner === "browser")
+    return Boolean(
+      scoreboard &&
+      !scoreboard.pendingSubmission
     );
   };
 
   const canEditPlayers = (
     scoreboard: Scoreboard,
   ): boolean => {
-    if (scoreboard.pendingSubmission) {
-      return false;
-    }
-
-    const owner =
-      scoreboard.tournamentOwnership?.owner;
-
-    const manager = scoreboard.queueManager;
-
-    if (!owner && manager) {
-      // Existing Ruby-managed data must first
-      // have explicit ownership established.
-      return false;
-    }
-
-    if (
-      owner === "ruby" ||
-      owner === "browser"
-    ) {
-      return Boolean(
-        manager &&
-        manager.status === "playing" &&
-        manager.currentSetId &&
-        manager.tournamentUrl ===
-          scoreboard.startGGUri?.trim() &&
-        manager.streamName ===
-          scoreboard.streamUrl.trim(),
-      );
-    }
-
-    return true;
+    return !scoreboard.pendingSubmission;
   };
 
   // Read-only hydration.
@@ -277,14 +237,14 @@
     );
 
     browserQueueLocked =
-      !browserOwnsQueue(remoteScoreboard);
+      !canManageQueue(remoteScoreboard);
 
     playerControlsLocked =
       !canEditPlayers(remoteScoreboard);
 
     const manager = scoreboard.queueManager;
 
-    if (browserQueueLocked && manager) {
+    if (manager) {
       tournamentId =
         manager.tournamentId ?? "";
 
@@ -589,11 +549,11 @@
       if (
         destroyed ||
         selectedId !== scoreboardId ||
-        !browserOwnsQueue(current)
+        !canManageQueue(current)
       ) {
         throw new Error(
-          "Tournament ownership or scoreboard " +
-          "selection has changed.",
+          "The scoreboard selection has changed " +
+          "or a result is awaiting confirmation.",
         );
       }
 
@@ -2506,12 +2466,6 @@
         Finals reset in Start.gg before reloading this
         page. Do not blindly resubmit the result.
       </div>
-    {:else if scoreboardId && browserQueueLocked && remoteScoreboard}
-      <div class="management-notice" role="status">
-        Live Firebase synchronization is active.
-        Tournament management is currently unavailable
-        in the browser.
-      </div>
     {/if}
 
     {#if scoreboardId && grandFinalResetContext && awaitingMatchLoad}
@@ -2922,8 +2876,7 @@
 
   .tbd-notice,
   .reset-notice,
-  .error-notice,
-  .management-notice {
+  .error-notice {
     margin: 15px 0 20px;
     padding: 12px 15px;
     border-radius: 5px;
@@ -2945,10 +2898,6 @@
     color: white;
   }
 
-  .management-notice {
-    background: #302d59;
-    color: white;
-  }
 
   button:disabled {
     opacity: 0.5;

@@ -44,50 +44,12 @@ const assertBrowserQueueAccess = (
   scoreboard: Scoreboard,
 ): void => {
   assertNoPendingSubmission(scoreboard);
-
-  const owner =
-    scoreboard.tournamentOwnership?.owner;
-
-  if (
-    owner === "ruby" ||
-    owner === "manual" ||
-    (!owner && scoreboard.queueManager)
-  ) {
-    throw new Error(
-      "The browser does not own tournament management.",
-    );
-  }
 };
 
 const assertPlayerAccess = (
   scoreboard: Scoreboard,
 ): void => {
   assertNoPendingSubmission(scoreboard);
-
-  const owner =
-    scoreboard.tournamentOwnership?.owner;
-
-  if (
-    owner === "ruby" ||
-    owner === "browser" ||
-    (!owner && scoreboard.queueManager)
-  ) {
-    const manager = scoreboard.queueManager;
-
-    if (
-      !manager ||
-      manager.status !== "playing" ||
-      !manager.currentSetId ||
-      manager.tournamentUrl !==
-        scoreboard.startGGUri?.trim() ||
-      manager.streamName !==
-        scoreboard.streamUrl.trim()
-    ) {
-      throw new Error(
-        "No playable tournament match is loaded.",
-      );
-    }
-  }
 };
 
 const transact = async (

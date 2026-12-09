@@ -107,38 +107,6 @@ const assertPlayableMatch = (
   scoreboard: Scoreboard,
 ): void => {
   assertNoPendingSubmission(scoreboard);
-
-  const owner =
-    scoreboard.tournamentOwnership?.owner;
-
-  if (
-    owner === "ruby" ||
-    owner === "browser"
-  ) {
-    const manager = scoreboard.queueManager;
-
-    if (
-      !manager ||
-      manager.status !== "playing" ||
-      !manager.currentSetId ||
-      manager.tournamentUrl !==
-        scoreboard.startGGUri?.trim() ||
-      manager.streamName !==
-        scoreboard.streamUrl.trim()
-    ) {
-      throw new Error(
-        "No playable tournament match is loaded.",
-      );
-    }
-  } else if (
-    !owner &&
-    scoreboard.queueManager
-  ) {
-    throw new Error(
-      "Tournament ownership must be established " +
-      "before modifying managed scores.",
-    );
-  }
 };
 
 // Read-only operations
@@ -333,20 +301,6 @@ export const updateScoreboardConfiguration = async (
 
       if (streamChanged || teamModeChanged) {
         assertNoPendingSubmission(scoreboard);
-
-        if (
-          scoreboard.tournamentOwnership?.owner === "ruby" ||
-          scoreboard.tournamentOwnership?.owner === "browser" ||
-          (
-            !scoreboard.tournamentOwnership &&
-            scoreboard.queueManager
-          )
-        ) {
-          throw new Error(
-            "Switch to manual mode before changing " +
-            "the stream channel or team configuration.",
-          );
-        }
 
         if (scoreboard.grandFinalResetContext) {
           throw new Error(
@@ -632,22 +586,6 @@ export const updateGameField = async (
       );
 
       assertNoPendingSubmission(scoreboard);
-
-      if (scoreboard.tournamentOwnership?.owner === "ruby") {
-        throw new Error(
-          "The current game and round are managed " +
-          "by the Stream Deck service.",
-        );
-      }
-
-      if (
-        !scoreboard.tournamentOwnership &&
-        scoreboard.queueManager
-      ) {
-        throw new Error(
-          "Tournament ownership must be established first.",
-        );
-      }
 
       return {
         ...scoreboard,

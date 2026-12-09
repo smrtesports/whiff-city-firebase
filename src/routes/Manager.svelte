@@ -632,7 +632,7 @@
     <Link to="/">Back</Link>
   </div>
 
-  {#if $success}
+  {#if success}
     <p class="success">
       Scoreboard updated successfully!
     </p>
