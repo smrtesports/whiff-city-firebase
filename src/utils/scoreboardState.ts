@@ -365,3 +365,61 @@ export const assertNoPendingSubmission = (
     );
   }
 };
+
+export const effectiveTournamentOwner = (
+  scoreboard: Scoreboard,
+): "ruby" | "browser" | "manual" | null => {
+  const ownership = scoreboard.tournamentOwnership;
+
+  if (!ownership) {
+    return scoreboard.queueManager
+      ? "ruby"
+      : "browser";
+  }
+
+  if (
+    !ownership.generation ||
+    !["ruby", "browser", "manual"].includes(
+      ownership.owner,
+    )
+  ) {
+    return null;
+  }
+
+  return ownership.owner;
+};
+
+export const assertBrowserOperation = (
+  scoreboard: Scoreboard,
+  operationId: string,
+): void => {
+  const operation =
+    scoreboard.tournamentOperation;
+
+  if (
+    effectiveTournamentOwner(scoreboard) !== "browser" ||
+    !operationId ||
+    !operation ||
+    operation.id !== operationId ||
+    operation.owner !== "browser" ||
+    operation.generation !==
+      scoreboard.tournamentOwnership?.generation
+  ) {
+    throw new Error(
+      "The browser no longer owns this tournament operation.",
+    );
+  }
+};
+
+export const assertNoBrowserOperation = (
+  scoreboard: Scoreboard,
+): void => {
+  if (
+    scoreboard.tournamentOperation &&
+    scoreboard.tournamentOperation.owner !== "ruby"
+  ) {
+    throw new Error(
+      "A browser tournament operation is active.",
+    );
+  }
+};

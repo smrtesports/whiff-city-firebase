@@ -241,3 +241,65 @@ export const markBrowserSubmission = async (
     },
   );
 };
+
+export const confirmBrowserSubmission = async (
+  scoreboardId: string,
+  operationId: string,
+): Promise<Scoreboard> => {
+  const confirmedAt =
+    new Date().toISOString();
+
+  return mutateScoreboard(
+    scoreboardId,
+
+    (scoreboard) => {
+      assertBrowserOperation(
+        scoreboard,
+        operationId,
+      );
+
+      const operation =
+        scoreboard.tournamentOperation!;
+
+      const submission =
+        operation.submission;
+
+      if (!submission) {
+        throw new Error(
+          "No submission intent is recorded.",
+        );
+      }
+
+      const next: Scoreboard = {
+        ...scoreboard,
+
+        lastSubmission: {
+          id: operationId,
+          setId: submission.setId,
+          winnerId: submission.winnerId,
+          winnerScore: submission.winnerScore,
+          loserScore: submission.loserScore,
+          confirmedAt,
+        },
+
+        tournamentOperation: {
+          ...operation,
+
+          submission: {
+            ...submission,
+            confirmedAt,
+          },
+        },
+      };
+
+      if (submission.resetContext) {
+        next.grandFinalResetContext =
+          submission.resetContext;
+      } else if (submission.grandFinalReset) {
+        delete next.grandFinalResetContext;
+      }
+
+      return next;
+    },
+  );
+};

@@ -36,8 +36,7 @@
 
   import {
     normalizeScore,
-    serializeFirebaseData,
-    captureScoreboardContext,
+      captureScoreboardContext,
     sameScoreboardContext,
   } from "../utils/scoreboardState";
 
@@ -46,6 +45,23 @@
     readNumberInput,
     readCheckboxInput,
   } from "../utils/scoreboardInput";
+
+  import {
+    acquireBrowserOperation,
+    releaseBrowserOperation,
+    transferTournamentOwnership,
+    markBrowserSubmission,
+    confirmBrowserSubmission,
+  } from "../utils/tournamentOwnership";
+
+  import {
+    effectiveTournamentOwner,
+    assertBrowserOperation,
+  } from "../utils/scoreboardState";
+
+  import type {
+    TournamentOwner,
+  } from "../utils/types";
 
   import { ScoreboardSync } from "../utils/scoreboardSync";
 
@@ -117,6 +133,13 @@
 
   let reportInDoubt = false;
 
+  let queueOperationId = "";
+
+  let ownershipMode:
+    TournamentOwner | null = null;
+
+  let gameControlsLocked = true;
+
   const submittedSetIds = new Set<string>();
 
   const showError = (error: unknown): void => {
@@ -154,56 +177,64 @@
   const browserOwnsQueue = (
     scoreboard: Scoreboard | null,
   ): boolean => {
-    if (!scoreboard) {
+    if (
+      !scoreboard ||
+      scoreboard.pendingSubmission ||
+      scoreboard.queueManager ||
+      effectiveTournamentOwner(scoreboard) !== "browser"
+    ) {
       return false;
     }
 
-    const owner =
-      scoreboard.tournamentOwnership?.owner;
+    const operation =
+      scoreboard.tournamentOperation;
 
-    // Until ownership transfer is implemented,
-    // preserve the original browser-only mode.
     return (
-      !scoreboard.pendingSubmission &&
-      !scoreboard.queueManager &&
-      (!owner || owner === "browser")
+      !operation ||
+      (
+        !!queueOperationId &&
+        operation.id === queueOperationId &&
+        operation.owner === "browser"
+      )
     );
   };
 
   const canEditPlayers = (
     scoreboard: Scoreboard,
   ): boolean => {
-    if (scoreboard.pendingSubmission) {
+    if (
+      scoreboard.pendingSubmission ||
+      (
+        scoreboard.tournamentOperation &&
+        scoreboard.tournamentOperation.owner !== "ruby"
+      )
+    ) {
       return false;
     }
 
     const owner =
-      scoreboard.tournamentOwnership?.owner;
+      effectiveTournamentOwner(scoreboard);
 
-    const manager = scoreboard.queueManager;
-
-    if (!owner && manager) {
-      // Existing Ruby-managed data must first
-      // have explicit ownership established.
+    if (!owner) {
       return false;
     }
 
-    if (
-      owner === "ruby" ||
-      owner === "browser"
-    ) {
-      return Boolean(
-        manager &&
-        manager.status === "playing" &&
-        manager.currentSetId &&
-        manager.tournamentUrl ===
-          scoreboard.startGGUri?.trim() &&
-        manager.streamName ===
-          scoreboard.streamUrl.trim(),
-      );
+    if (owner !== "ruby") {
+      return true;
     }
 
-    return true;
+    const manager =
+      scoreboard.queueManager;
+
+    return Boolean(
+      manager &&
+      manager.status === "playing" &&
+      manager.currentSetId &&
+      manager.tournamentUrl ===
+        scoreboard.startGGUri?.trim() &&
+      manager.streamName ===
+        scoreboard.streamUrl.trim(),
+    );
   };
 
   // Read-only hydration.
@@ -239,6 +270,8 @@
       browserQueueLocked = true;
       playerControlsLocked = true;
       pendingSubmission = false;
+      ownershipMode = null;
+      gameControlsLocked = true;
 
       return;
     }
@@ -253,7 +286,17 @@
       ),
     );
 
-    if (configurationChanged) {
+    const ownershipChanged = Boolean(
+      previous &&
+      (
+        effectiveTournamentOwner(previous) !==
+          effectiveTournamentOwner(remoteScoreboard) ||
+        previous.tournamentOwnership?.generation !==
+          remoteScoreboard.tournamentOwnership?.generation
+      ),
+    );
+
+    if (configurationChanged || ownershipChanged) {
       resetBrowserQueueState();
     }
 
@@ -275,6 +318,15 @@
     pendingSubmission = Boolean(
       remoteScoreboard.pendingSubmission,
     );
+
+    ownershipMode =
+      effectiveTournamentOwner(remoteScoreboard);
+
+    gameControlsLocked =
+      !ownershipMode ||
+      ownershipMode === "ruby" ||
+      pendingSubmission ||
+      Boolean(remoteScoreboard.tournamentOperation);
 
     browserQueueLocked =
       !browserOwnsQueue(remoteScoreboard);
@@ -393,7 +445,7 @@
     event: Event,
   ): void => {
     if (
-      browserQueueLocked ||
+      gameControlsLocked ||
       isTransitioning
     ) {
       return;
@@ -572,7 +624,7 @@
       if (
         destroyed ||
         !scoreboardId ||
-        browserQueueLocked
+        !queueOperationId
       ) {
         throw new Error(
           "Tournament management is unavailable " +
@@ -597,6 +649,11 @@
         );
       }
 
+      assertBrowserOperation(
+        current,
+        queueOperationId,
+      );
+
       if (
         current.streamUrl !== streamChannel ||
         current.startGGUri !==
@@ -611,6 +668,55 @@
       return current;
     };
 
+  const changeOwnership = async (
+    event: Event,
+  ): Promise<void> => {
+    const select =
+      event.currentTarget as HTMLSelectElement;
+
+    const target =
+      select.value as TournamentOwner;
+
+    if (
+      !scoreboardId ||
+      queueBusy ||
+      target === ownershipMode
+    ) {
+      return;
+    }
+
+    if (!window.confirm(
+      "Transfer tournament management? " +
+      "Only do this between matches.",
+    )) {
+      select.value = ownershipMode ?? "";
+      return;
+    }
+
+    const selectedId = scoreboardId;
+
+    queueBusy = true;
+    isTransitioning = true;
+    errMsg = null;
+
+    try {
+      await sync.flush();
+
+      await sync.run(() =>
+        transferTournamentOwnership(
+          selectedId,
+          target,
+        ),
+      );
+    } catch (error) {
+      showError(error);
+      select.value = ownershipMode ?? "";
+    } finally {
+      queueBusy = false;
+      isTransitioning = false;
+    }
+  };
+
   const runQueueOperation = async (
     operation: () => Promise<void>,
   ): Promise<void> => {
@@ -623,6 +729,11 @@
       return;
     }
 
+    const selectedId = scoreboardId;
+    const operationId = crypto.randomUUID();
+
+    let acquired = false;
+
     queueBusy = true;
     isLoading = true;
     isTransitioning = true;
@@ -631,12 +742,53 @@
     try {
       await sync.flush();
 
+      if (
+        destroyed ||
+        selectedId !== scoreboardId
+      ) {
+        return;
+      }
+
+      queueOperationId = operationId;
+
+      await sync.run(async () => {
+        const confirmed =
+          await acquireBrowserOperation(
+            selectedId,
+            operationId,
+          );
+
+        acquired = true;
+
+        return confirmed;
+      });
+
+      if (!acquired || destroyed) {
+        return;
+      }
+
       await assertBrowserQueueAccess();
 
       await operation();
     } catch (error) {
       showError(error);
     } finally {
+      if (acquired && !reportInDoubt) {
+        try {
+          await releaseBrowserOperation(
+            selectedId,
+            operationId,
+          );
+        } catch (error) {
+          showError(error);
+        }
+      }
+
+      queueOperationId = "";
+
+      browserQueueLocked =
+        !browserOwnsQueue(remoteScoreboard);
+
       queueBusy = false;
       isLoading = false;
       isTransitioning = false;
@@ -1167,26 +1319,6 @@
     },
   ];
 
-  const persistGrandFinalResetContext =
-    async (
-      context: GrandFinalResetContext | null,
-    ): Promise<void> => {
-      const selectedId = scoreboardId;
-
-      await assertBrowserQueueAccess();
-
-      await set(
-        ref(
-          db,
-          `/scoreboards/${selectedId}/grandFinalResetContext`,
-        ),
-
-        serializeFirebaseData(context),
-      );
-
-      grandFinalResetContext = context;
-    };
-
   const fetchPhaseGroupSets = async (
     phaseGroupId: string,
   ): Promise<any[]> => {
@@ -1429,6 +1561,7 @@
             context,
             "title",
             gameTitle,
+            queueOperationId,
           ),
         );
       }
@@ -1468,6 +1601,7 @@
         context,
         updatedPlayers,
         updatedGameInfo,
+        queueOperationId,
       ),
     );
 
@@ -1664,6 +1798,21 @@
         const current =
           await assertBrowserQueueAccess();
 
+        if (
+          !currentSetId &&
+          !awaitingMatchLoad &&
+          !current.grandFinalResetContext &&
+          current.players.some(
+            (player) => player.score !== 0,
+          )
+        ) {
+          throw new Error(
+            "An existing score is present without a known " +
+            "active browser set. Review the result before " +
+            "clearing scores or loading another match.",
+          );
+        }
+
         const requestedUrl =
           tournamentUrl.trim();
 
@@ -1701,6 +1850,7 @@
             updateTournamentUrl(
               context,
               requestedUrl,
+              queueOperationId,
             ),
           );
 
@@ -2033,6 +2183,10 @@
             fullRoundText
             round
             state
+            winnerId
+            games {
+              winnerId
+            }
             phaseGroup {
               id
             }
@@ -2103,6 +2257,25 @@
       // after an ambiguous Start.gg response.
       reportInDoubt = true;
 
+      await sync.run(() =>
+        markBrowserSubmission(
+          scoreboardId,
+          queueOperationId,
+          {
+            setId: submittedSetId,
+            winnerId,
+            loserId,
+            winnerScore,
+            loserScore,
+            grandFinalReset: submittingGrandFinalReset,
+            resetContext,
+            createdAt: new Date().toISOString(),
+          },
+        ),
+      );
+
+      await assertBrowserQueueAccess();
+
       const data = await startGGRequest(
         query,
         {
@@ -2120,17 +2293,37 @@
       const reportedSet =
         affectedSets.find(
           (setData: any) =>
-            getSetId(setData) ===
-              submittedSetId &&
+            getSetId(setData) === submittedSetId &&
             Number(setData?.state) === 3,
         );
 
-      if (!reportedSet) {
+      const reportedGames = reportedSet?.games;
+
+      const exactResult =
+        reportedSet?.winnerId?.toString() === winnerId &&
+        Array.isArray(reportedGames) &&
+        reportedGames.length === winnerScore + loserScore &&
+        reportedGames.filter(
+          (game: any) =>
+            game?.winnerId?.toString() === winnerId,
+        ).length === winnerScore &&
+        reportedGames.filter(
+          (game: any) =>
+            game?.winnerId?.toString() === loserId,
+        ).length === loserScore;
+
+      if (!exactResult) {
         throw new Error(
-          "Start.gg did not confirm completion " +
-          "of the submitted set.",
+          "Start.gg did not confirm the exact submitted result.",
         );
       }
+
+      await sync.run(() =>
+        confirmBrowserSubmission(
+          scoreboardId,
+          queueOperationId,
+        ),
+      );
 
       submittedSetIds.add(submittedSetId);
 
@@ -2152,16 +2345,11 @@
 
       if (submittingGrandFinalReset) {
         forcedGrandFinalResetSet = null;
-
-        await persistGrandFinalResetContext(
-          null,
-        );
+        grandFinalResetContext = null;
       }
 
       if (resetContext) {
-        await persistGrandFinalResetContext(
-          resetContext,
-        );
+        grandFinalResetContext = resetContext;
       }
 
       currentSetId = "";
@@ -2400,6 +2588,32 @@
         </select>
 
         {#if scoreboardId}
+          <p>Tournament Management:</p>
+
+          <select
+            value={ownershipMode ?? ""}
+            on:change={changeOwnership}
+            disabled={queueBusy ||
+              pendingSubmission ||
+              reportInDoubt ||
+              !!grandFinalResetContext ||
+              !!remoteScoreboard?.tournamentOperation}
+            aria-label="Tournament management"
+          >
+            <option value="" disabled>
+              Unknown
+            </option>
+            <option value="ruby">
+              Stream Deck
+            </option>
+            <option value="browser">
+              Browser
+            </option>
+            <option value="manual">
+              Manual
+            </option>
+          </select>
+
           <p>Tournament URL:</p>
 
           <input
@@ -2419,7 +2633,7 @@
             on:change={(event) =>
               editGame("title", event)}
             disabled={isTransitioning ||
-              browserQueueLocked}
+              gameControlsLocked}
             aria-label="Game"
           >
             {#each games as game}
@@ -2437,7 +2651,7 @@
             on:input={(event) =>
               editGame("round", event)}
             disabled={isTransitioning ||
-              browserQueueLocked}
+              gameControlsLocked}
             class="round"
             aria-label="Tournament round"
           />
@@ -2492,6 +2706,23 @@
         </div>
       {/if}
     </div>
+
+    {#if remoteScoreboard?.tournamentOperation &&
+      remoteScoreboard.tournamentOperation.id !== queueOperationId}
+      <div class="management-notice" role="status">
+        Tournament operation locked by
+        {remoteScoreboard.tournamentOperation.owner}.
+
+        {#if remoteScoreboard.tournamentOperation.submission}
+          A recorded result submission requires review.
+        {/if}
+
+        <p>
+          Operation ID:
+          {remoteScoreboard.tournamentOperation.id}
+        </p>
+      </div>
+    {/if}
 
     {#if scoreboardId && pendingSubmission}
       <div class="tbd-notice" role="status">
