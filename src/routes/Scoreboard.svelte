@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getDatabase, onValue, ref } from "firebase/database";
   import { afterUpdate, onMount } from "svelte";
+  import { Flag } from "svelte-svg-flags";
   import { games } from "../utils/data";
   import { firebase } from "../utils/firebase";
   import type { GameInfo, Player } from "../utils/types";
@@ -83,6 +84,18 @@
               {#if players[0].isLosersBracket}
                 <span class="losers-bracket">[L]</span>
               {/if}
+              {#if players[0].country}
+                <span class="player-flags">
+                  <Flag country={players[0].country} width={32} />
+                  {#if players[0].state}
+                    <Flag
+                      country={players[0].country}
+                      state={players[0].state}
+                      width={32}
+                    />
+                  {/if}
+                </span>
+              {/if}
             </span>
           </span>
         </div>
@@ -90,6 +103,25 @@
       <div class="right-player {gameInfo.title}">
         <div class="player-info">
           <span class="player" bind:this={rightPlayerEl}>
+            <span class="player-inner" bind:this={rightPlayerInner}>
+              <span class="team">{players[1].teamName}</span>
+              {players[1].playerName}
+              {#if players[1].isLosersBracket}
+                <span class="losers-bracket">[L]</span>
+              {/if}
+              {#if players[1].country}
+                <span class="player-flags">
+                  <Flag country={players[1].country} width={32} />
+                  {#if players[1].state}
+                    <Flag
+                      country={players[1].country}
+                      state={players[1].state}
+                      width={32}
+                    />
+                  {/if}
+                </span>
+              {/if}
+            </span>
             <span class="player-inner" bind:this={rightPlayerInner}>
               <span class="team">{players[1].teamName}</span>
               {players[1].playerName}
@@ -770,5 +802,26 @@
   .team-info p.eliminated {
     background: #575b57;
     color: #fff;
+  }
+
+  .player-flags {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    gap: 5px;
+    margin-inline-start: 6px;
+  }
+
+  .player-flags:empty {
+    display: none;
+  }
+
+  .player-flags :global(img) {
+    display: block;
+    height: auto;
+    border: 1px solid #302d59;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 45%);
+    box-sizing: border-box;
+    flex-shrink: 0;
   }
 </style>
