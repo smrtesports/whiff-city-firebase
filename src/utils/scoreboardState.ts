@@ -1,3 +1,5 @@
+import { normalizeLocation } from "./playerLocation";
+
 import type {
   Commentator,
   Player,
@@ -83,6 +85,8 @@ export const normalizePlayer = (
 
   return {
     ...value,
+
+    ...normalizeLocation(value.country, value.state),
 
     id:
       typeof value.id === "number"

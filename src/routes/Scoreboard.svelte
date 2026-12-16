@@ -4,6 +4,7 @@
   import { Flag } from "svelte-svg-flags";
   import { games } from "../utils/data";
   import { firebase } from "../utils/firebase";
+  import { normalizePlayers } from "../utils/scoreboardState";
   import type { GameInfo, Player } from "../utils/types";
 
   export let id: string;
@@ -46,13 +47,28 @@
   onMount(() => {
     const database = getDatabase(firebase);
     const reference = ref(database, `/scoreboards/${id}`);
-    onValue(reference, (res) => {
+    return onValue(reference, (res) => {
       const data = res.val();
-      players = data.players;
+
+      if (!data) {
+        players = [];
+        return;
+      }
+
+      try {
+        players = normalizePlayers(data.players);
+      } catch (error) {
+        players = [];
+        console.error("Invalid scoreboard players:", error);
+        return;
+      }
+
       gameInfo = data.gameInfo;
       isTeams = data.isTeams;
       setTimeout(() => {
-        resizeAllText();
+        if (players.length && gameInfo) {
+          resizeAllText();
+        }
       }, 0);
     });
   });
@@ -120,13 +136,6 @@
                     />
                   {/if}
                 </span>
-              {/if}
-            </span>
-            <span class="player-inner" bind:this={rightPlayerInner}>
-              <span class="team">{players[1].teamName}</span>
-              {players[1].playerName}
-              {#if players[1].isLosersBracket}
-                <span class="losers-bracket">[L]</span>
               {/if}
             </span>
           </span>

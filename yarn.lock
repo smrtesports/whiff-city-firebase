@@ -1120,6 +1120,10 @@ svelte-routing@^2.13.0:
   version "0.0.1"
   resolved "file:../svelte-svg-flags/svelte-svg-flags-0.0.1.tgz#2bc7e579c27d2be6920e3e0ac9b534ac0a8a8d03"
 
+"svelte-svg-flags@file:../svelte-svg-flags/svelte-svg-flags-0.0.3.tgz":
+  version "0.0.3"
+  resolved "file:../svelte-svg-flags/svelte-svg-flags-0.0.3.tgz#1f2dfedc5f6570f000d54b455c3d461f61bf5faf"
+
 svelte@^5.57.1:
   version "5.61.0"
   resolved "https://registry.yarnpkg.com/svelte/-/svelte-5.61.0.tgz#23739a20dfa9ca0ae9ad0ef3145c502284a03cf1"

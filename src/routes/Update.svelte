@@ -49,6 +49,15 @@
 
   import { ScoreboardSync } from "../utils/scoreboardSync";
 
+  import {
+    countryOptions,
+    countryLabel,
+    normalizeCountry,
+    normalizeLocation,
+    getSubdivisionOptions,
+    type PlayerLocation,
+  } from "../utils/playerLocation";
+
   import type {
     Scoreboard,
     Commentator,
@@ -277,6 +286,67 @@
   );
 
   // Operator input handlers.
+
+  const editLocation = (
+    side: PlayerSide,
+    location: PlayerLocation,
+  ): void => {
+    if (
+      playerControlsLocked ||
+      isTransitioning ||
+      reportInDoubt
+    ) {
+      return;
+    }
+
+    try {
+      sync.editPlayerLocation(side, location);
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  const changeCountry = (
+    side: PlayerSide,
+    event: Event,
+  ): void => {
+    const input = event.currentTarget;
+
+    if (!(input instanceof HTMLInputElement)) {
+      return;
+    }
+
+    const country = normalizeCountry(input.value);
+
+    if (input.value.trim() && !country) {
+      input.value = countryLabel(players[side].country);
+      showError(new Error("Select a valid country."));
+      return;
+    }
+
+    input.value = countryLabel(country);
+
+    editLocation(side, {
+      country,
+      state:
+        country === players[side].country
+          ? players[side].state ?? ""
+          : "",
+    });
+  };
+
+  const changeSubdivision = (
+    side: PlayerSide,
+    event: Event,
+  ): void => {
+    editLocation(
+      side,
+      normalizeLocation(
+        players[side].country,
+        readTextInput(event),
+      ),
+    );
+  };
 
   const editPlayer = (
     side: PlayerSide,
@@ -1058,6 +1128,11 @@
 
     const user = participant?.user;
 
+    const location =
+      entrant.participants?.length === 1
+        ? user?.location
+        : undefined;
+
     const entrantName =
       entrant.name ?? "";
 
@@ -1093,6 +1168,11 @@
       pronouns: user?.genderPronoun ?? "",
       seed: entrant.initialSeedNum,
       teammates: [],
+
+      ...normalizeLocation(
+        location?.country,
+        location?.state,
+      ),
     };
   };
 
@@ -2018,6 +2098,10 @@
                       type
                     }
                     genderPronoun
+                    location {
+                      country
+                      state
+                    }
                   }
                 }
               }
@@ -2523,6 +2607,12 @@
         >
           <h3>Players:</h3>
 
+          <datalist id="country-options">
+            {#each countryOptions as country}
+              <option value={country.label} />
+            {/each}
+          </datalist>
+
           <div class="players-wrapper">
             {#each sides as side}
               {#if side === 1}
@@ -2749,6 +2839,46 @@
                       </div>
                     </div>
                   </div>
+
+                  <div class="player-location">
+                    <label for={`country-${side}`}>
+                      Country:
+                    </label>
+
+                    <input
+                      id={`country-${side}`}
+                      type="search"
+                      list="country-options"
+                      value={countryLabel(players[side].country)}
+                      on:change={(event) =>
+                        changeCountry(side, event)}
+                      placeholder="Search country..."
+                    />
+
+                    <label for={`subdivision-${side}`}>
+                      State / Province:
+                    </label>
+
+                    <select
+                      id={`subdivision-${side}`}
+                      value={players[side].state ?? ""}
+                      disabled={
+                        !getSubdivisionOptions(
+                          players[side].country,
+                        ).length
+                      }
+                      on:change={(event) =>
+                        changeSubdivision(side, event)}
+                    >
+                      <option value="">None</option>
+
+                      {#each getSubdivisionOptions(players[side].country) as subdivision}
+                        <option value={subdivision.code}>
+                          {subdivision.name}
+                        </option>
+                      {/each}
+                    </select>
+                  </div>
                 </div>
               </div>
             {/each}
@@ -2940,6 +3070,25 @@
     display: grid;
     grid-gap: 5px;
     grid-template-columns: 4fr 1fr;
+  }
+
+  .player-location {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 5px;
+    margin-top: 12px;
+    min-width: 0;
+  }
+
+  .player-location input,
+  .player-location select {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .player-location select {
+    margin-bottom: 0;
   }
 
   .player-one-wrapper .player-info,
