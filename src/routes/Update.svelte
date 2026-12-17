@@ -1,11 +1,6 @@
 <script lang="ts">
   import axios from "axios";
-  import {
-    get,
-    getDatabase,
-    ref,
-    set,
-  } from "firebase/database";
+  import { get, getDatabase, ref, set } from "firebase/database";
 
   import { onMount } from "svelte";
   import { Link } from "svelte-routing";
@@ -102,8 +97,9 @@
   let nextMatchHasTBD = false;
   let awaitingMatchLoad = false;
 
-  let grandFinalResetContext:
-    GrandFinalResetContext | null = null;
+  let queueRequestFailed = false;
+
+  let grandFinalResetContext: GrandFinalResetContext | null = null;
 
   let remoteScoreboard: Scoreboard | null = null;
 
@@ -133,10 +129,7 @@
       return;
     }
 
-    errMsg =
-      error instanceof Error
-        ? error.message
-        : String(error);
+    errMsg = error instanceof Error ? error.message : String(error);
   };
 
   const resetBrowserQueueState = (): void => {
@@ -158,20 +151,14 @@
     awaitingMatchLoad = false;
 
     submittedSetIds.clear();
+    queueRequestFailed = false;
   };
 
-  const canManageQueue = (
-    scoreboard: Scoreboard | null,
-  ): boolean => {
-    return Boolean(
-      scoreboard &&
-      !scoreboard.pendingSubmission
-    );
+  const canManageQueue = (scoreboard: Scoreboard | null): boolean => {
+    return Boolean(scoreboard && !scoreboard.pendingSubmission);
   };
 
-  const canEditPlayers = (
-    scoreboard: Scoreboard,
-  ): boolean => {
+  const canEditPlayers = (scoreboard: Scoreboard): boolean => {
     return !scoreboard.pendingSubmission;
   };
 
@@ -180,9 +167,7 @@
   // Nothing in this function schedules a write,
   // starts a queue operation, or calls Start.gg.
 
-  const hydrateScoreboard = (
-    scoreboard: Scoreboard | null,
-  ): void => {
+  const hydrateScoreboard = (scoreboard: Scoreboard | null): void => {
     if (destroyed) {
       return;
     }
@@ -214,12 +199,8 @@
 
     const configurationChanged = Boolean(
       previous &&
-      (
-        previous.startGGUri !==
-          remoteScoreboard.startGGUri ||
-        previous.streamUrl !==
-          remoteScoreboard.streamUrl
-      ),
+        (previous.startGGUri !== remoteScoreboard.startGGUri ||
+          previous.streamUrl !== remoteScoreboard.streamUrl),
     );
 
     if (configurationChanged) {
@@ -234,34 +215,25 @@
     streamChannel = scoreboard.streamUrl;
 
     if (!tournamentUrlDirty) {
-      tournamentUrl =
-        scoreboard.startGGUri ?? "";
+      tournamentUrl = scoreboard.startGGUri ?? "";
     }
 
-    grandFinalResetContext =
-      scoreboard.grandFinalResetContext ?? null;
+    grandFinalResetContext = scoreboard.grandFinalResetContext ?? null;
 
-    pendingSubmission = Boolean(
-      remoteScoreboard.pendingSubmission,
-    );
+    pendingSubmission = Boolean(remoteScoreboard.pendingSubmission);
 
-    browserQueueLocked =
-      !canManageQueue(remoteScoreboard);
+    browserQueueLocked = !canManageQueue(remoteScoreboard);
 
-    playerControlsLocked =
-      !canEditPlayers(remoteScoreboard);
+    playerControlsLocked = !canEditPlayers(remoteScoreboard);
 
     const manager = scoreboard.queueManager;
 
     if (manager) {
-      tournamentId =
-        manager.tournamentId ?? "";
+      tournamentId = manager.tournamentId ?? "";
 
-      currentSetId =
-        manager.currentSetId ?? "";
+      currentSetId = manager.currentSetId ?? "";
 
-      nextMatchHasTBD =
-        manager.status === "waiting_entrants";
+      nextMatchHasTBD = manager.status === "waiting_entrants";
 
       awaitingMatchLoad = [
         "initializing",
@@ -273,29 +245,16 @@
     }
 
     if (grandFinalResetContext) {
-      submittedSetIds.add(
-        grandFinalResetContext.submittedSetId,
-      );
+      submittedSetIds.add(grandFinalResetContext.submittedSetId);
     }
   };
 
-  const sync = new ScoreboardSync(
-    hydrateScoreboard,
-    showError,
-    3000,
-  );
+  const sync = new ScoreboardSync(hydrateScoreboard, showError, 3000);
 
   // Operator input handlers.
 
-  const editLocation = (
-    side: PlayerSide,
-    location: PlayerLocation,
-  ): void => {
-    if (
-      playerControlsLocked ||
-      isTransitioning ||
-      reportInDoubt
-    ) {
+  const editLocation = (side: PlayerSide, location: PlayerLocation): void => {
+    if (playerControlsLocked || isTransitioning || reportInDoubt) {
       return;
     }
 
@@ -306,10 +265,7 @@
     }
   };
 
-  const changeCountry = (
-    side: PlayerSide,
-    event: Event,
-  ): void => {
+  const changeCountry = (side: PlayerSide, event: Event): void => {
     const input = event.currentTarget;
 
     if (!(input instanceof HTMLInputElement)) {
@@ -329,22 +285,14 @@
     editLocation(side, {
       country,
       state:
-        country === players[side].country
-          ? players[side].state ?? ""
-          : "",
+        country === players[side].country ? (players[side].state ?? "") : "",
     });
   };
 
-  const changeSubdivision = (
-    side: PlayerSide,
-    event: Event,
-  ): void => {
+  const changeSubdivision = (side: PlayerSide, event: Event): void => {
     editLocation(
       side,
-      normalizeLocation(
-        players[side].country,
-        readTextInput(event),
-      ),
+      normalizeLocation(players[side].country, readTextInput(event)),
     );
   };
 
@@ -353,26 +301,15 @@
     field: EditablePlayerField,
     event: Event,
   ): void => {
-    if (
-      playerControlsLocked ||
-      isTransitioning
-    ) {
+    if (playerControlsLocked || isTransitioning) {
       return;
     }
 
     try {
       if (field === "seed") {
-        sync.editPlayer(
-          side,
-          field,
-          readNumberInput(event),
-        );
+        sync.editPlayer(side, field, readNumberInput(event));
       } else {
-        sync.editPlayer(
-          side,
-          field,
-          readTextInput(event),
-        );
+        sync.editPlayer(side, field, readTextInput(event));
       }
     } catch (error) {
       showError(error);
@@ -384,19 +321,12 @@
     index: number,
     event: Event,
   ): void => {
-    if (
-      playerControlsLocked ||
-      isTransitioning
-    ) {
+    if (playerControlsLocked || isTransitioning) {
       return;
     }
 
     try {
-      sync.editTeammate(
-        side,
-        index,
-        readTextInput(event),
-      );
+      sync.editTeammate(side, index, readTextInput(event));
     } catch (error) {
       showError(error);
     }
@@ -408,54 +338,35 @@
     event: Event,
   ): void => {
     try {
-      sync.editCommentator(
-        side,
-        field,
-        readTextInput(event),
-      );
+      sync.editCommentator(side, field, readTextInput(event));
     } catch (error) {
       showError(error);
     }
   };
 
-  const editGame = (
-    field: EditableGameField,
-    event: Event,
-  ): void => {
-    if (
-      browserQueueLocked ||
-      isTransitioning
-    ) {
+  const editGame = (field: EditableGameField, event: Event): void => {
+    if (browserQueueLocked || isTransitioning) {
       return;
     }
 
     try {
-      sync.editGame(
-        field,
-        readTextInput(event),
-      );
+      sync.editGame(field, readTextInput(event));
     } catch (error) {
       showError(error);
     }
   };
 
-  const editTournamentUrl = (
-    event: Event,
-  ): void => {
+  const editTournamentUrl = (event: Event): void => {
     tournamentUrl = readTextInput(event);
 
     tournamentUrlDirty =
-      tournamentUrl.trim() !==
-      (remoteScoreboard?.startGGUri ?? "").trim();
+      tournamentUrl.trim() !== (remoteScoreboard?.startGGUri ?? "").trim();
   };
 
   const runPlayerOperation = async (
     operation: () => Promise<void>,
   ): Promise<void> => {
-    if (
-      playerControlsLocked ||
-      isTransitioning
-    ) {
+    if (playerControlsLocked || isTransitioning) {
       return;
     }
 
@@ -466,92 +377,53 @@
     }
   };
 
-  const updateScore = (
-    side: PlayerSide,
-    operand: "+" | "-",
-  ): void => {
+  const updateScore = (side: PlayerSide, operand: "+" | "-"): void => {
     void runPlayerOperation(() =>
-      operand === "+"
-        ? sync.increment(side)
-        : sync.decrement(side),
+      operand === "+" ? sync.increment(side) : sync.decrement(side),
     );
   };
 
-  const setScore = (
-    side: PlayerSide,
-    event: Event,
-  ): void => {
+  const setScore = (side: PlayerSide, event: Event): void => {
     const score = readNumberInput(event);
 
     if (score === undefined) {
-      const input =
-        event.currentTarget as HTMLInputElement;
+      const input = event.currentTarget as HTMLInputElement;
 
-      input.value = String(
-        players[side]?.score ?? 0,
-      );
+      input.value = String(players[side]?.score ?? 0);
 
       return;
     }
 
-    void runPlayerOperation(() =>
-      sync.setScore(
-        side,
-        normalizeScore(score),
-      ),
-    );
+    void runPlayerOperation(() => sync.setScore(side, normalizeScore(score)));
   };
 
-  const setLosers = (
-    side: PlayerSide,
-    event: Event,
-  ): void => {
+  const setLosers = (side: PlayerSide, event: Event): void => {
     const checked = readCheckboxInput(event);
 
-    void runPlayerOperation(() =>
-      sync.setLosers(side, checked),
-    );
+    void runPlayerOperation(() => sync.setLosers(side, checked));
   };
 
-  const clearScores = (
-    event: Event,
-  ): void => {
+  const clearScores = (event: Event): void => {
     event.preventDefault();
 
-    void runPlayerOperation(() =>
-      sync.clearScores(),
-    );
+    void runPlayerOperation(() => sync.clearScores());
   };
 
-  const swapSides = (
-    event: Event,
-  ): void => {
+  const swapSides = (event: Event): void => {
     event.preventDefault();
 
-    void runPlayerOperation(() =>
-      sync.swapSides(),
-    );
+    void runPlayerOperation(() => sync.swapSides());
   };
 
-  const rotateTeammates = (
-    side: PlayerSide,
-  ): void => {
-    void runPlayerOperation(() =>
-      sync.rotateTeammates(side),
-    );
+  const rotateTeammates = (side: PlayerSide): void => {
+    void runPlayerOperation(() => sync.rotateTeammates(side));
   };
 
-  const eliminatePlayer = (
-    side: PlayerSide,
-  ): void => {
-    void runPlayerOperation(() =>
-      sync.rotateTeammates(side, true),
-    );
+  const eliminatePlayer = (side: PlayerSide): void => {
+    void runPlayerOperation(() => sync.rotateTeammates(side, true));
   };
 
-  const swapCommentatorSides = async (
-    event: Event,
-  ): Promise<void> => {
+  const swapCommentatorSides = async (event: Event): Promise<void> => {
     event.preventDefault();
 
     try {
@@ -561,9 +433,7 @@
     }
   };
 
-  const flushEdits = async (
-    event: Event,
-  ): Promise<void> => {
+  const flushEdits = async (event: Event): Promise<void> => {
     event.preventDefault();
 
     try {
@@ -573,98 +443,100 @@
     }
   };
 
-  const copyScene = (
-    scene: string,
-  ): void => {
-    void navigator.clipboard.writeText(
-      `${window.location.origin}/${scene}/${scoreboardId}`,
-    ).catch(showError);
-  };
+  const copyScene = async (scene: string): Promise<void> => {
+    const url = `${window.location.origin}/${scene}/${scoreboardId}`;
 
-  const openStreamQueue = (
-    event: Event,
-  ): void => {
-    event.preventDefault();
-
-    if (!streamChannel) {
-      return;
+    if (window.isSecureContext && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(url);
+        return;
+      } catch {
+        // Fall back to legacy clipboard handling.
+      }
     }
 
-    window.open(
-      `${window.location.origin}/queue/${streamChannel}`,
-    );
+    const textarea = document.createElement("textarea");
+    const activeElement = document.activeElement;
+
+    textarea.value = url;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    textarea.style.pointerEvents = "none";
+    textarea.setAttribute("readonly", "");
+
+    document.body.appendChild(textarea);
+
+    let copied = false;
+
+    try {
+      textarea.select();
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    } finally {
+      textarea.remove();
+
+      if (activeElement instanceof HTMLElement) {
+        activeElement.focus();
+      }
+    }
+
+    if (!copied) {
+      window.prompt("Copy scene URL:", url);
+    }
   };
 
   // Browser tournament orchestration.
 
-  const assertBrowserQueueAccess =
-    async (): Promise<Scoreboard> => {
-      if (
-        destroyed ||
-        !scoreboardId ||
-        browserQueueLocked
-      ) {
-        throw new Error(
-          "Tournament management is unavailable " +
-          "in the browser.",
-        );
-      }
-
-      const selectedId = scoreboardId;
-
-      const current = await retrieveScoreboard(
-        selectedId,
+  const assertBrowserQueueAccess = async (): Promise<Scoreboard> => {
+    if (destroyed || !scoreboardId || browserQueueLocked) {
+      throw new Error(
+        "Tournament management is unavailable " + "in the browser.",
       );
+    }
 
-      if (
-        destroyed ||
-        selectedId !== scoreboardId ||
-        !canManageQueue(current)
-      ) {
-        throw new Error(
-          "The scoreboard selection has changed " +
+    const selectedId = scoreboardId;
+
+    const current = await retrieveScoreboard(selectedId);
+
+    if (destroyed || selectedId !== scoreboardId || !canManageQueue(current)) {
+      throw new Error(
+        "The scoreboard selection has changed " +
           "or a result is awaiting confirmation.",
-        );
-      }
+      );
+    }
 
-      if (
-        current.streamUrl !== streamChannel ||
-        current.startGGUri !==
-          remoteScoreboard?.startGGUri
-      ) {
-        throw new Error(
-          "Tournament configuration has changed. " +
-          "Refresh before continuing.",
-        );
-      }
+    if (
+      current.streamUrl !== streamChannel ||
+      current.startGGUri !== remoteScoreboard?.startGGUri
+    ) {
+      throw new Error(
+        "Tournament configuration has changed. " + "Refresh before continuing.",
+      );
+    }
 
-      return current;
-    };
+    return current;
+  };
 
   const runQueueOperation = async (
     operation: () => Promise<void>,
   ): Promise<void> => {
-    if (
-      destroyed ||
-      queueBusy ||
-      browserQueueLocked ||
-      reportInDoubt
-    ) {
+    if (destroyed || queueBusy || browserQueueLocked || reportInDoubt) {
       return;
     }
 
     queueBusy = true;
     isLoading = true;
     isTransitioning = true;
+    queueRequestFailed = false;
     errMsg = null;
 
     try {
       await sync.flush();
-
       await assertBrowserQueueAccess();
-
       await operation();
     } catch (error) {
+      queueRequestFailed = true;
       showError(error);
     } finally {
       queueBusy = false;
@@ -693,70 +565,46 @@
 
     if (response.data?.errors?.length) {
       throw new Error(
-        response.data.errors
-          .map((error: any) => error.message)
-          .join("; "),
+        response.data.errors.map((error: any) => error.message).join("; "),
       );
     }
 
     if (!response.data?.data) {
-      throw new Error(
-        "Start.gg returned no response data.",
-      );
+      throw new Error("Start.gg returned no response data.");
     }
 
     return response.data.data;
   };
 
-  const getSetId = (
-    setData: any,
-  ): string => {
+  const getSetId = (setData: any): string => {
     return setData?.id?.toString() ?? "";
   };
 
-  const getGameId = (
-    setData: any,
-  ): string => {
-    return (
-      setData?.event?.videogame?.id?.toString() ??
-      ""
-    );
+  const getGameId = (setData: any): string => {
+    return setData?.event?.videogame?.id?.toString() ?? "";
   };
 
-  const getPhaseGroupId = (
-    setData: any,
-  ): string => {
-    return (
-      setData?.phaseGroup?.id?.toString() ??
-      ""
-    );
+  const getPhaseGroupId = (setData: any): string => {
+    return setData?.phaseGroup?.id?.toString() ?? "";
   };
 
-  const normalizeGameName = (
-    name: string | null | undefined,
-  ): string => {
+  const normalizeGameName = (name: string | null | undefined): string => {
     return (name ?? "")
       .normalize("NFKD")
       .toLowerCase()
       .replace(/[^a-z0-9]/g, "");
   };
 
-  const resolveScoreboardGame = (
-    setData: any,
-  ): string => {
-    const videogame =
-      setData?.event?.videogame;
+  const resolveScoreboardGame = (setData: any): string => {
+    const videogame = setData?.event?.videogame;
 
     const gameNames = [
       normalizeGameName(videogame?.name),
       normalizeGameName(videogame?.displayName),
     ].filter(Boolean);
 
-    const matchedGame = games.find(
-      (game) =>
-        gameNames.includes(
-          normalizeGameName(game.name),
-        ),
+    const matchedGame = games.find((game) =>
+      gameNames.includes(normalizeGameName(game.name)),
     );
 
     if (matchedGame) {
@@ -766,8 +614,7 @@
     const aliases: Record<string, string> = {
       streetfighter6: "sf6",
       streetfighteriii3rdstrike: "sf33s",
-      streetfighteriiithirdstrikefightforthefuture:
-        "sf33s",
+      streetfighteriiithirdstrikefightforthefuture: "sf33s",
       superstreetfighter2turbo: "st",
       avatarlegends: "avatar",
       avatarlegendsthefightinggame: "avatar",
@@ -778,12 +625,7 @@
     for (const name of gameNames) {
       const gameKey = aliases[name];
 
-      if (
-        gameKey &&
-        games.some(
-          (game) => game.data === gameKey,
-        )
-      ) {
+      if (gameKey && games.some((game) => game.data === gameKey)) {
         return gameKey;
       }
     }
@@ -794,54 +636,29 @@
   const generateSlug = (): string => {
     return tournamentUrl
       .trim()
-      .replace(
-        /^https?:\/\/(?:www\.)?start\.gg\//i,
-        "",
-      )
+      .replace(/^https?:\/\/(?:www\.)?start\.gg\//i, "")
       .replace(/\/+$/, "")
       .split("?")[0];
   };
 
-  const normalizeRoundText = (
-    roundText: string | null | undefined,
-  ): string => {
-    return (roundText ?? "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "");
+  const normalizeRoundText = (roundText: string | null | undefined): string => {
+    return (roundText ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
   };
 
-  const isGrandFinal = (
-    setData: any,
-  ): boolean => {
-    const roundText = normalizeRoundText(
-      setData?.fullRoundText,
-    );
+  const isGrandFinal = (setData: any): boolean => {
+    const roundText = normalizeRoundText(setData?.fullRoundText);
 
-    return (
-      roundText === "grandfinal" ||
-      roundText === "grandfinals"
-    );
+    return roundText === "grandfinal" || roundText === "grandfinals";
   };
 
-  const isGrandFinalReset = (
-    setData: any,
-  ): boolean => {
-    const roundText = normalizeRoundText(
-      setData?.fullRoundText,
-    );
+  const isGrandFinalReset = (setData: any): boolean => {
+    const roundText = normalizeRoundText(setData?.fullRoundText);
 
-    return (
-      roundText === "grandfinalreset" ||
-      roundText === "grandfinalsreset"
-    );
+    return roundText === "grandfinalreset" || roundText === "grandfinalsreset";
   };
 
-  const getDisplayRound = (
-    setData: any,
-  ): string => {
-    switch (
-      normalizeRoundText(setData?.fullRoundText)
-    ) {
+  const getDisplayRound = (setData: any): string => {
+    switch (normalizeRoundText(setData?.fullRoundText)) {
       case "winnerssemifinal":
       case "winnerssemifinals":
       case "winnerssemis":
@@ -877,34 +694,26 @@
     }
   };
 
-  const isCompletedSet = (
-    setData: any,
-  ): boolean => {
+  const isCompletedSet = (setData: any): boolean => {
     return (
-      Number(setData?.state) === 3 ||
-      submittedSetIds.has(getSetId(setData))
+      Number(setData?.state) === 3 || submittedSetIds.has(getSetId(setData))
     );
   };
 
-  const isSetFullyPopulated = (
-    setData: any,
-  ): boolean => {
+  const isSetFullyPopulated = (setData: any): boolean => {
     return Boolean(
       Array.isArray(setData?.slots) &&
-      setData.slots.length >= 2 &&
-      setData.slots[0]?.entrant?.id != null &&
-      setData.slots[1]?.entrant?.id != null,
+        setData.slots.length >= 2 &&
+        setData.slots[0]?.entrant?.id != null &&
+        setData.slots[1]?.entrant?.id != null,
     );
   };
 
-  const isForcedReset = (
-    setData: any,
-  ): boolean => {
+  const isForcedReset = (setData: any): boolean => {
     return Boolean(
       forcedGrandFinalResetSet &&
-      grandFinalResetContext &&
-      getSetId(forcedGrandFinalResetSet) ===
-        getSetId(setData),
+        grandFinalResetContext &&
+        getSetId(forcedGrandFinalResetSet) === getSetId(setData),
     );
   };
 
@@ -916,66 +725,51 @@
       return false;
     }
 
-    const unresolvedSlots =
-      candidateSet.slots.filter(
-        (slot: any) => !slot?.entrant,
-      );
+    const unresolvedSlots = candidateSet.slots.filter(
+      (slot: any) => !slot?.entrant,
+    );
 
     if (unresolvedSlots.length !== 1) {
       return false;
     }
 
-    const unresolvedSlot =
-      unresolvedSlots[0];
+    const unresolvedSlot = unresolvedSlots[0];
 
     return (
-      unresolvedSlot?.prereqType?.toLowerCase() ===
-        "set" &&
-      unresolvedSlot?.prereqId?.toString() ===
-        prerequisiteSetId
+      unresolvedSlot?.prereqType?.toLowerCase() === "set" &&
+      unresolvedSlot?.prereqId?.toString() === prerequisiteSetId
     );
   };
 
-  const restoreQueueOrder =
-    async (): Promise<void> => {
-      if (queueOrderInitialized) {
-        return;
-      }
+  const restoreQueueOrder = async (): Promise<void> => {
+    if (queueOrderInitialized) {
+      return;
+    }
 
-      const streamName = streamChannel.trim();
+    const streamName = streamChannel.trim();
 
-      if (!streamName) {
-        throw new Error(
-          "No stream channel is configured.",
-        );
-      }
+    if (!streamName) {
+      throw new Error("No stream channel is configured.");
+    }
 
-      const snapshot = await get(
-        ref(
-          db,
-          `/streamQueue/${streamName}`,
-        ),
-      );
+    const snapshot = await get(ref(db, `/streamQueue/${streamName}`));
 
-      const value = snapshot.val();
+    const value = snapshot.val();
 
-      const storedQueue: QueuedMatch[] =
-        value
-          ? Array.isArray(value)
-            ? value
-            : Object.values(value)
-          : [];
+    const storedQueue: QueuedMatch[] = value
+      ? Array.isArray(value)
+        ? value
+        : Object.values(value)
+      : [];
 
-      queueOrderOverride = storedQueue
-        .filter((match) => Boolean(match?.id))
-        .map((match) => match.id.toString());
+    queueOrderOverride = storedQueue
+      .filter((match) => Boolean(match?.id))
+      .map((match) => match.id.toString());
 
-      queueOrderInitialized = true;
-    };
+    queueOrderInitialized = true;
+  };
 
-  const applyQueueOrderOverride = (
-    sets: any[],
-  ): any[] => {
+  const applyQueueOrderOverride = (sets: any[]): any[] => {
     const setsById = new Map<string, any>();
 
     sets.forEach((setData) => {
@@ -993,16 +787,12 @@
         return;
       }
 
-      orderedSets.push(
-        setsById.get(setId),
-      );
+      orderedSets.push(setsById.get(setId));
 
       setsById.delete(setId);
     });
 
-    const newSets = Array.from(
-      setsById.values(),
-    );
+    const newSets = Array.from(setsById.values());
 
     const activeGameId =
       getGameId(currentStartGGSet) ||
@@ -1013,71 +803,48 @@
     newSets.forEach((setData) => {
       const gameId = getGameId(setData);
 
-      if (
-        !activeGameId ||
-        gameId !== activeGameId
-      ) {
+      if (!activeGameId || gameId !== activeGameId) {
         orderedSets.push(setData);
         return;
       }
 
       let lastMatchingIndex = -1;
 
-      orderedSets.forEach(
-        (queuedSet, index) => {
-          if (
-            getGameId(queuedSet) ===
-            activeGameId
-          ) {
-            lastMatchingIndex = index;
-          }
-        },
-      );
+      orderedSets.forEach((queuedSet, index) => {
+        if (getGameId(queuedSet) === activeGameId) {
+          lastMatchingIndex = index;
+        }
+      });
 
-      orderedSets.splice(
-        lastMatchingIndex + 1,
-        0,
-        setData,
-      );
+      orderedSets.splice(lastMatchingIndex + 1, 0, setData);
     });
 
     return orderedSets;
   };
 
-  const prioritizeGrandFinalReset = (
-    sets: any[],
-  ): any[] => {
+  const prioritizeGrandFinalReset = (sets: any[]): any[] => {
     if (!forcedGrandFinalResetSet) {
       return sets;
     }
 
-    const resetId = getSetId(
-      forcedGrandFinalResetSet,
-    );
+    const resetId = getSetId(forcedGrandFinalResetSet);
 
     const refreshedReset = sets.find(
-      (setData) =>
-        getSetId(setData) === resetId,
+      (setData) => getSetId(setData) === resetId,
     );
 
     if (refreshedReset) {
-      forcedGrandFinalResetSet =
-        refreshedReset;
+      forcedGrandFinalResetSet = refreshedReset;
     }
 
     return [
       forcedGrandFinalResetSet,
 
-      ...sets.filter(
-        (setData) =>
-          getSetId(setData) !== resetId,
-      ),
+      ...sets.filter((setData) => getSetId(setData) !== resetId),
     ];
   };
 
-  const getQueuedPlayer = (
-    slot: any,
-  ): QueuedPlayer => {
+  const getQueuedPlayer = (slot: any): QueuedPlayer => {
     const entrant = slot?.entrant;
 
     if (!entrant) {
@@ -1088,14 +855,10 @@
       };
     }
 
-    const entrantName =
-      entrant.name ?? "";
+    const entrantName = entrant.name ?? "";
 
     return {
-      name: entrantName.replace(
-        /^.*\s\|\s/,
-        "",
-      ),
+      name: entrantName.replace(/^.*\s\|\s/, ""),
 
       teamName: entrantName.includes("|")
         ? entrantName
@@ -1108,59 +871,42 @@
     };
   };
 
-  const getQueuedPlayerFromPlayer = (
-    player: Player,
-  ): QueuedPlayer => ({
+  const getQueuedPlayerFromPlayer = (player: Player): QueuedPlayer => ({
     name: player.playerName,
     teamName: player.teamName,
     isResolved: true,
   });
 
-  const makePlayer = (
-    setData: any,
-    index: PlayerSide,
-  ): Player => {
-    const entrant =
-      setData.slots[index].entrant;
+  const makePlayer = (setData: any, index: PlayerSide): Player => {
+    const entrant = setData.slots[index].entrant;
 
-    const participant =
-      entrant.participants?.[0];
+    const participant = entrant.participants?.[0];
 
     const user = participant?.user;
 
     const location =
-      entrant.participants?.length === 1
-        ? user?.location
-        : undefined;
+      entrant.participants?.length === 1 ? user?.location : undefined;
 
-    const entrantName =
-      entrant.name ?? "";
+    const entrantName = entrant.name ?? "";
 
     const twitter =
       user?.authorizations?.find(
-        (authorization: any) =>
-          authorization.type === "TWITTER",
+        (authorization: any) => authorization.type === "TWITTER",
       )?.externalUsername ?? "";
 
     return {
       id: index + 1,
 
-      playerName: entrantName.replace(
-        /^.*\s\|\s/,
-        "",
-      ),
+      playerName: entrantName.replace(/^.*\s\|\s/, ""),
 
       teamName: entrantName.includes(" | ")
-        ? entrantName
-            .replace(/\|.*/, "")
-            .trim()
+        ? entrantName.replace(/\|.*/, "").trim()
         : "",
 
       score: 0,
 
       isLosersBracket:
-        isGrandFinalReset(setData) ||
-        (isGrandFinal(setData) && index === 1),
+        isGrandFinalReset(setData) || (isGrandFinal(setData) && index === 1),
 
       startId: entrant.id.toString(),
 
@@ -1169,10 +915,7 @@
       seed: entrant.initialSeedNum,
       teammates: [],
 
-      ...normalizeLocation(
-        location?.country,
-        location?.state,
-      ),
+      ...normalizeLocation(location?.country, location?.state),
     };
   };
 
@@ -1185,12 +928,9 @@
       score: 0,
       isLosersBracket: true,
 
-      teammates:
-        (currentPlayers[0].teammates ?? []).map(
-          (teammate) => ({
-            ...teammate,
-          }),
-        ),
+      teammates: (currentPlayers[0].teammates ?? []).map((teammate) => ({
+        ...teammate,
+      })),
     },
     {
       ...currentPlayers[1],
@@ -1198,51 +938,36 @@
       score: 0,
       isLosersBracket: true,
 
-      teammates:
-        (currentPlayers[1].teammates ?? []).map(
-          (teammate) => ({
-            ...teammate,
-          }),
-        ),
+      teammates: (currentPlayers[1].teammates ?? []).map((teammate) => ({
+        ...teammate,
+      })),
     },
   ];
 
-  const persistGrandFinalResetContext =
-    async (
-      context: GrandFinalResetContext | null,
-    ): Promise<void> => {
-      const selectedId = scoreboardId;
+  const persistGrandFinalResetContext = async (
+    context: GrandFinalResetContext | null,
+  ): Promise<void> => {
+    const selectedId = scoreboardId;
 
-      await assertBrowserQueueAccess();
+    await assertBrowserQueueAccess();
 
-      await set(
-        ref(
-          db,
-          `/scoreboards/${selectedId}/grandFinalResetContext`,
-        ),
+    await set(
+      ref(db, `/scoreboards/${selectedId}/grandFinalResetContext`),
 
-        serializeFirebaseData(context),
-      );
-
-      grandFinalResetContext = context;
-    };
-
-  const fetchPhaseGroupSets = async (
-    phaseGroupId: string,
-  ): Promise<any[]> => {
-    const data = await startGGRequest(
-      phaseGroupSetsQuery,
-      {
-        phaseGroupId,
-      },
+      serializeFirebaseData(context),
     );
 
-    const sets =
-      data?.phaseGroup?.sets?.nodes;
+    grandFinalResetContext = context;
+  };
 
-    return Array.isArray(sets)
-      ? sets
-      : [];
+  const fetchPhaseGroupSets = async (phaseGroupId: string): Promise<any[]> => {
+    const data = await startGGRequest(phaseGroupSetsQuery, {
+      phaseGroupId,
+    });
+
+    const sets = data?.phaseGroup?.sets?.nodes;
+
+    return Array.isArray(sets) ? sets : [];
   };
 
   const isValidGrandFinalReset = (
@@ -1253,32 +978,22 @@
       !getSetId(setData) ||
       !isGrandFinalReset(setData) ||
       isCompletedSet(setData) ||
-      getPhaseGroupId(setData) !==
-        context.phaseGroupId ||
-      getSetId(setData) ===
-        context.submittedSetId
+      getPhaseGroupId(setData) !== context.phaseGroupId ||
+      getSetId(setData) === context.submittedSetId
     ) {
       return false;
     }
 
     const expectedEntrantIds = new Set(
-      context.players.map(
-        (player) =>
-          player.startId.toString(),
-      ),
+      context.players.map((player) => player.startId.toString()),
     );
 
-    const knownEntrantIds =
-      (setData?.slots ?? [])
-        .map(
-          (slot: any) =>
-            slot?.entrant?.id?.toString(),
-        )
-        .filter(Boolean);
+    const knownEntrantIds = (setData?.slots ?? [])
+      .map((slot: any) => slot?.entrant?.id?.toString())
+      .filter(Boolean);
 
-    return knownEntrantIds.every(
-      (entrantId: string) =>
-        expectedEntrantIds.has(entrantId),
+    return knownEntrantIds.every((entrantId: string) =>
+      expectedEntrantIds.has(entrantId),
     );
   };
 
@@ -1291,127 +1006,77 @@
       return null;
     }
 
-    const affectedReset = affectedSets.find(
-      (setData) =>
-        isValidGrandFinalReset(
-          setData,
-          context,
-        ),
+    const affectedReset = affectedSets.find((setData) =>
+      isValidGrandFinalReset(setData, context),
     );
 
     if (affectedReset) {
       return affectedReset;
     }
 
-    const phaseSets =
-      await fetchPhaseGroupSets(
-        context.phaseGroupId,
-      );
+    const phaseSets = await fetchPhaseGroupSets(context.phaseGroupId);
 
     return (
-      phaseSets.find(
-        (setData) =>
-          isValidGrandFinalReset(
-            setData,
-            context,
-          ),
-      ) ?? null
+      phaseSets.find((setData) => isValidGrandFinalReset(setData, context)) ??
+      null
     );
   };
 
-  const updateStreamQueue = async (
-    sets: any[],
-  ): Promise<void> => {
+  const updateStreamQueue = async (sets: any[]): Promise<void> => {
     await assertBrowserQueueAccess();
 
-    const streamName =
-      streamChannel.trim();
+    const streamName = streamChannel.trim();
 
     if (!streamName) {
-      throw new Error(
-        "No stream channel is configured.",
-      );
+      throw new Error("No stream channel is configured.");
     }
 
-    const streamQueue: QueuedMatch[] =
-      sets.map((setData) => {
-        const context =
-          grandFinalResetContext;
+    const streamQueue: QueuedMatch[] = sets.map((setData) => {
+      const context = grandFinalResetContext;
 
-        const usePreservedPlayers =
-          isForcedReset(setData) &&
-          context !== null;
+      const usePreservedPlayers = isForcedReset(setData) && context !== null;
 
-        const leftPlayer =
-          usePreservedPlayers
-            ? getQueuedPlayerFromPlayer(
-                context!.players[0],
-              )
-            : getQueuedPlayer(
-                setData?.slots?.[0],
-              );
+      const leftPlayer = usePreservedPlayers
+        ? getQueuedPlayerFromPlayer(context!.players[0])
+        : getQueuedPlayer(setData?.slots?.[0]);
 
-        const rightPlayer =
-          usePreservedPlayers
-            ? getQueuedPlayerFromPlayer(
-                context!.players[1],
-              )
-            : getQueuedPlayer(
-                setData?.slots?.[1],
-              );
+      const rightPlayer = usePreservedPlayers
+        ? getQueuedPlayerFromPlayer(context!.players[1])
+        : getQueuedPlayer(setData?.slots?.[1]);
 
-        return {
-          id: getSetId(setData),
+      return {
+        id: getSetId(setData),
 
-          game:
-            setData?.event?.videogame?.name ??
-            "Unknown Game",
+        game: setData?.event?.videogame?.name ?? "Unknown Game",
 
-          players: [
-            leftPlayer,
-            rightPlayer,
-          ],
-        };
-      });
+        players: [leftPlayer, rightPlayer],
+      };
+    });
 
-    const reference = ref(
-      db,
-      `/streamQueue/${streamName}`,
-    );
+    const reference = ref(db, `/streamQueue/${streamName}`);
 
     const existing = await get(reference);
 
-    if (
-      JSON.stringify(existing.val() ?? []) ===
-      JSON.stringify(streamQueue)
-    ) {
+    if (JSON.stringify(existing.val() ?? []) === JSON.stringify(streamQueue)) {
       return;
     }
 
     await assertBrowserQueueAccess();
 
-    await set(
-      reference,
-      streamQueue,
-    );
+    await set(reference, streamQueue);
   };
 
-  const publishStreamQueue = async (
-    sets: any[],
-  ): Promise<void> => {
+  const publishStreamQueue = async (sets: any[]): Promise<void> => {
     await updateStreamQueue(sets);
 
     lastVisibleStreamSets = sets;
 
-    queueOrderOverride =
-      sets.map(getSetId).filter(Boolean);
+    queueOrderOverride = sets.map(getSetId).filter(Boolean);
 
     const nextSet = sets[0];
 
     nextMatchHasTBD = Boolean(
-      nextSet &&
-      !isForcedReset(nextSet) &&
-      !isSetFullyPopulated(nextSet),
+      nextSet && !isForcedReset(nextSet) && !isSetFullyPopulated(nextSet),
     );
   };
 
@@ -1421,82 +1086,54 @@
   const loadSetOntoScoreboard = async (
     setData: any,
 
-    playerOverride:
-      [Player, Player] | null = null,
+    playerOverride: [Player, Player] | null = null,
   ): Promise<boolean> => {
     const setId = getSetId(setData);
 
-    if (
-      !setId ||
-      isCompletedSet(setData)
-    ) {
+    if (!setId || isCompletedSet(setData)) {
       return false;
     }
 
-    if (
-      !playerOverride &&
-      !isSetFullyPopulated(setData)
-    ) {
+    if (!playerOverride && !isSetFullyPopulated(setData)) {
       return false;
     }
 
     await sync.flush();
 
-    const current =
-      await assertBrowserQueueAccess();
+    const current = await assertBrowserQueueAccess();
 
-    const context =
-      captureScoreboardContext(
-        scoreboardId,
-        current,
-      );
+    const context = captureScoreboardContext(scoreboardId, current);
 
-    const gameTitle =
-      resolveScoreboardGame(setData);
+    const gameTitle = resolveScoreboardGame(setData);
 
     if (currentSetId === setId) {
       currentStartGGSet = setData;
 
-      lastLoadedGameId =
-        getGameId(setData) ||
-        lastLoadedGameId;
+      lastLoadedGameId = getGameId(setData) || lastLoadedGameId;
 
-      if (
-        current.gameInfo.title !== gameTitle
-      ) {
-        await sync.run(() =>
-          updateGameField(
-            context,
-            "title",
-            gameTitle,
-          ),
-        );
+      if (current.gameInfo.title !== gameTitle) {
+        await sync.run(() => updateGameField(context, "title", gameTitle));
       }
 
       return true;
     }
 
-    const updatedPlayers:
-      [Player, Player] =
-      playerOverride
-        ? [
-            {
-              ...playerOverride[0],
-              id: 1,
-              score: 0,
-              isLosersBracket: true,
-            },
-            {
-              ...playerOverride[1],
-              id: 2,
-              score: 0,
-              isLosersBracket: true,
-            },
-          ]
-        : [
-            makePlayer(setData, 0),
-            makePlayer(setData, 1),
-          ];
+    const updatedPlayers: [Player, Player] = playerOverride
+      ? [
+          {
+            ...playerOverride[0],
+            id: 1,
+            score: 0,
+            isLosersBracket: true,
+          },
+          {
+            ...playerOverride[1],
+            id: 2,
+            score: 0,
+            isLosersBracket: true,
+          },
+        ]
+      : [makePlayer(setData, 0), makePlayer(setData, 1)];
 
     const updatedGameInfo: GameInfo = {
       title: gameTitle,
@@ -1504,390 +1141,260 @@
     };
 
     await sync.run(() =>
-      loadBrowserMatch(
-        context,
-        updatedPlayers,
-        updatedGameInfo,
-      ),
+      loadBrowserMatch(context, updatedPlayers, updatedGameInfo),
     );
 
     currentSetId = setId;
     currentStartGGSet = setData;
 
-    lastLoadedGameId =
-      getGameId(setData);
+    lastLoadedGameId = getGameId(setData);
 
     return true;
   };
 
-  const advanceScoreboard =
-    async (): Promise<void> => {
-      if (!awaitingMatchLoad) {
-        return;
+  const advanceScoreboard = async (): Promise<void> => {
+    if (!awaitingMatchLoad) {
+      return;
+    }
+
+    if (grandFinalResetContext && !forcedGrandFinalResetSet) {
+      return;
+    }
+
+    const nextSet = lastVisibleStreamSets[0];
+
+    if (!nextSet) {
+      nextMatchHasTBD = false;
+      return;
+    }
+
+    const usePreservedPlayers = isForcedReset(nextSet);
+
+    if (!usePreservedPlayers && !isSetFullyPopulated(nextSet)) {
+      nextMatchHasTBD = true;
+      return;
+    }
+
+    const scoreboardUpdated = await loadSetOntoScoreboard(
+      nextSet,
+
+      usePreservedPlayers ? (grandFinalResetContext?.players ?? null) : null,
+    );
+
+    if (scoreboardUpdated) {
+      awaitingMatchLoad = false;
+      nextMatchHasTBD = false;
+    }
+  };
+
+  const retrieveStreamQueue = async (): Promise<void> => {
+    if (!tournamentId) {
+      return;
+    }
+
+    if (!streamChannel.trim()) {
+      throw new Error("No stream channel is configured.");
+    }
+
+    await assertBrowserQueueAccess();
+
+    await restoreQueueOrder();
+
+    const data = await startGGRequest(streamQueueQuery, {
+      tournamentId,
+    });
+
+    if (!Array.isArray(data.streamQueue)) {
+      throw new Error("Start.gg returned an invalid stream queue.");
+    }
+
+    const targetStreamName = streamChannel.trim().toLowerCase();
+
+    const stream = data.streamQueue.find(
+      (queueEntry: any) =>
+        queueEntry?.stream?.streamName?.trim().toLowerCase() ===
+        targetStreamName,
+    );
+
+    const startGGSetList = Array.isArray(stream?.sets) ? stream.sets : [];
+
+    let visibleSets = applyQueueOrderOverride(startGGSetList);
+
+    if (grandFinalResetContext && !forcedGrandFinalResetSet) {
+      try {
+        forcedGrandFinalResetSet = await findGrandFinalResetSet(visibleSets);
+      } catch (error) {
+        showError(error);
       }
+    }
 
-      if (
-        grandFinalResetContext &&
-        !forcedGrandFinalResetSet
-      ) {
-        return;
-      }
+    visibleSets = prioritizeGrandFinalReset(visibleSets);
 
-      const nextSet =
-        lastVisibleStreamSets[0];
+    await publishStreamQueue(visibleSets);
 
-      if (!nextSet) {
-        nextMatchHasTBD = false;
-        return;
-      }
+    await advanceScoreboard();
+  };
 
-      const usePreservedPlayers =
-        isForcedReset(nextSet);
+  const retrieveTournament = async (): Promise<void> => {
+    const slug = generateSlug();
 
-      if (
-        !usePreservedPlayers &&
-        !isSetFullyPopulated(nextSet)
-      ) {
-        nextMatchHasTBD = true;
-        return;
-      }
+    if (!slug) {
+      throw new Error("A tournament URL is required.");
+    }
 
-      const scoreboardUpdated =
-        await loadSetOntoScoreboard(
-          nextSet,
+    const data = await startGGRequest(tournamentQuery, { slug });
 
-          usePreservedPlayers
-            ? (
-                grandFinalResetContext?.players ??
-                null
-              )
-            : null,
-        );
+    const id = data?.tournament?.id?.toString();
 
-      if (scoreboardUpdated) {
-        awaitingMatchLoad = false;
-        nextMatchHasTBD = false;
-      }
-    };
+    if (!id) {
+      throw new Error("Unable to retrieve tournament from Start.gg.");
+    }
 
-  const retrieveStreamQueue =
-    async (): Promise<void> => {
-      if (!tournamentId) {
-        return;
-      }
-
-      if (!streamChannel.trim()) {
-        throw new Error(
-          "No stream channel is configured.",
-        );
-      }
-
-      await assertBrowserQueueAccess();
-
-      await restoreQueueOrder();
-
-      const data = await startGGRequest(
-        streamQueueQuery,
-        {
-          tournamentId,
-        },
-      );
-
-      if (!Array.isArray(data.streamQueue)) {
-        throw new Error(
-          "Start.gg returned an invalid stream queue.",
-        );
-      }
-
-      const targetStreamName =
-        streamChannel.trim().toLowerCase();
-
-      const stream = data.streamQueue.find(
-        (queueEntry: any) =>
-          queueEntry?.stream?.streamName
-            ?.trim()
-            .toLowerCase() === targetStreamName,
-      );
-
-      const startGGSetList =
-        Array.isArray(stream?.sets)
-          ? stream.sets
-          : [];
-
-      let visibleSets =
-        applyQueueOrderOverride(
-          startGGSetList,
-        );
-
-      if (
-        grandFinalResetContext &&
-        !forcedGrandFinalResetSet
-      ) {
-        try {
-          forcedGrandFinalResetSet =
-            await findGrandFinalResetSet(
-              visibleSets,
-            );
-        } catch (error) {
-          showError(error);
-        }
-      }
-
-      visibleSets =
-        prioritizeGrandFinalReset(
-          visibleSets,
-        );
-
-      await publishStreamQueue(visibleSets);
-
-      await advanceScoreboard();
-    };
-
-  const retrieveTournament =
-    async (): Promise<void> => {
-      const slug = generateSlug();
-
-      if (!slug) {
-        throw new Error(
-          "A tournament URL is required.",
-        );
-      }
-
-      const data = await startGGRequest(
-        tournamentQuery,
-        { slug },
-      );
-
-      const id =
-        data?.tournament?.id?.toString();
-
-      if (!id) {
-        throw new Error(
-          "Unable to retrieve tournament from Start.gg.",
-        );
-      }
-
-      if (
-        grandFinalResetContext &&
-        grandFinalResetContext.tournamentId !== id
-      ) {
-        throw new Error(
-          "Finish the pending Grand Finals reset " +
+    if (grandFinalResetContext && grandFinalResetContext.tournamentId !== id) {
+      throw new Error(
+        "Finish the pending Grand Finals reset " +
           "before selecting another tournament.",
-        );
+      );
+    }
+
+    if (tournamentId && tournamentId !== id) {
+      resetBrowserQueueState();
+    }
+
+    tournamentId = id;
+    activeTournamentSlug = slug;
+
+    if (grandFinalResetContext) {
+      submittedSetIds.add(grandFinalResetContext.submittedSetId);
+    }
+
+    awaitingMatchLoad = true;
+
+    await retrieveStreamQueue();
+  };
+
+  const requestStreamQueue = async (): Promise<void> => {
+    await runQueueOperation(async () => {
+      const current = await assertBrowserQueueAccess();
+
+      const requestedUrl = tournamentUrl.trim();
+
+      if (!requestedUrl) {
+        throw new Error("A tournament URL is required.");
       }
 
-      if (
-        tournamentId &&
-        tournamentId !== id
-      ) {
+      const changingTournament =
+        requestedUrl !== (current.startGGUri ?? "").trim();
+
+      if (changingTournament) {
+        if (current.players.some((player) => player.score !== 0)) {
+          throw new Error(
+            "Clear the current scores before " + "changing tournaments.",
+          );
+        }
+
+        const context = captureScoreboardContext(scoreboardId, current);
+
+        // Persist the URL only because the
+        // operator requested queue retrieval.
+        await sync.run(() => updateTournamentUrl(context, requestedUrl));
+
+        tournamentUrlDirty = false;
+
+        tournamentUrl = requestedUrl;
+
         resetBrowserQueueState();
       }
 
-      tournamentId = id;
-      activeTournamentSlug = slug;
-
-      if (grandFinalResetContext) {
-        submittedSetIds.add(
-          grandFinalResetContext.submittedSetId,
-        );
+      if (!tournamentId || generateSlug() !== activeTournamentSlug) {
+        await retrieveTournament();
+        return;
       }
 
       awaitingMatchLoad = true;
 
       await retrieveStreamQueue();
-    };
+    });
+  };
 
-  const requestStreamQueue =
-    async (): Promise<void> => {
-      await runQueueOperation(async () => {
-        const current =
-          await assertBrowserQueueAccess();
+  const rotateStreamQueue = async (): Promise<void> => {
+    await runQueueOperation(async () => {
+      const current = await assertBrowserQueueAccess();
 
-        const requestedUrl =
-          tournamentUrl.trim();
-
-        if (!requestedUrl) {
-          throw new Error(
-            "A tournament URL is required.",
-          );
-        }
-
-        const changingTournament =
-          requestedUrl !==
-          (current.startGGUri ?? "").trim();
-
-        if (changingTournament) {
-          if (
-            current.players.some(
-              (player) => player.score !== 0,
-            )
-          ) {
-            throw new Error(
-              "Clear the current scores before " +
-              "changing tournaments.",
-            );
-          }
-
-          const context =
-            captureScoreboardContext(
-              scoreboardId,
-              current,
-            );
-
-          // Persist the URL only because the
-          // operator requested queue retrieval.
-          await sync.run(() =>
-            updateTournamentUrl(
-              context,
-              requestedUrl,
-            ),
-          );
-
-          tournamentUrlDirty = false;
-
-          tournamentUrl = requestedUrl;
-
-          resetBrowserQueueState();
-        }
-
-        if (
-          !tournamentId ||
-          generateSlug() !== activeTournamentSlug
-        ) {
-          await retrieveTournament();
-          return;
-        }
-
-        awaitingMatchLoad = true;
-
-        await retrieveStreamQueue();
-      });
-    };
-
-  const rotateStreamQueue =
-    async (): Promise<void> => {
-      await runQueueOperation(async () => {
-        const current =
-          await assertBrowserQueueAccess();
-
-        if (grandFinalResetContext) {
-          throw new Error(
-            "The stream queue cannot be rotated " +
+      if (grandFinalResetContext) {
+        throw new Error(
+          "The stream queue cannot be rotated " +
             "during a Grand Finals reset.",
-          );
-        }
-
-        if (
-          currentSetId &&
-          current.players.some(
-            (player) => player.score !== 0,
-          )
-        ) {
-          throw new Error(
-            "Clear the current scores before " +
-            "rotating the stream queue.",
-          );
-        }
-
-        if (
-          lastVisibleStreamSets.length < 2
-        ) {
-          throw new Error(
-            "There is no other match available " +
-            "to rotate to.",
-          );
-        }
-
-        const currentSet =
-          lastVisibleStreamSets[0];
-
-        const followingSet =
-          lastVisibleStreamSets[1];
-
-        const shouldMoveFollowingSet =
-          followingSet &&
-          dependsOnSet(
-            followingSet,
-            getSetId(currentSet),
-          );
-
-        const moveCount =
-          shouldMoveFollowingSet ? 2 : 1;
-
-        if (
-          lastVisibleStreamSets.length <=
-          moveCount
-        ) {
-          throw new Error(
-            "There is no independent match " +
-            "available to rotate to.",
-          );
-        }
-
-        const movedSets =
-          lastVisibleStreamSets.slice(
-            0,
-            moveCount,
-          );
-
-        const remainingSets =
-          lastVisibleStreamSets.slice(
-            moveCount,
-          );
-
-        const reorderedSets = [
-          ...remainingSets,
-          ...movedSets,
-        ];
-
-        await publishStreamQueue(
-          reorderedSets,
         );
+      }
 
-        currentSetId = "";
-        currentStartGGSet = null;
-        awaitingMatchLoad = true;
+      if (
+        currentSetId &&
+        current.players.some((player) => player.score !== 0)
+      ) {
+        throw new Error(
+          "Clear the current scores before " + "rotating the stream queue.",
+        );
+      }
 
-        await advanceScoreboard();
-      });
-    };
+      if (lastVisibleStreamSets.length < 2) {
+        throw new Error("There is no other match available " + "to rotate to.");
+      }
+
+      const currentSet = lastVisibleStreamSets[0];
+
+      const followingSet = lastVisibleStreamSets[1];
+
+      const shouldMoveFollowingSet =
+        followingSet && dependsOnSet(followingSet, getSetId(currentSet));
+
+      const moveCount = shouldMoveFollowingSet ? 2 : 1;
+
+      if (lastVisibleStreamSets.length <= moveCount) {
+        throw new Error(
+          "There is no independent match " + "available to rotate to.",
+        );
+      }
+
+      const movedSets = lastVisibleStreamSets.slice(0, moveCount);
+
+      const remainingSets = lastVisibleStreamSets.slice(moveCount);
+
+      const reorderedSets = [...remainingSets, ...movedSets];
+
+      await publishStreamQueue(reorderedSets);
+
+      currentSetId = "";
+      currentStartGGSet = null;
+      awaitingMatchLoad = true;
+
+      await advanceScoreboard();
+    });
+  };
 
   // Browser result submission.
 
-  const submitResults = async (
-    event: Event,
-  ): Promise<void> => {
+  const submitResults = async (event: Event): Promise<void> => {
     event.preventDefault();
 
     const intendedSetId = currentSetId;
 
     const intendedContext =
       remoteScoreboard && scoreboardId
-        ? captureScoreboardContext(
-            scoreboardId,
-            remoteScoreboard,
-          )
+        ? captureScoreboardContext(scoreboardId, remoteScoreboard)
         : null;
 
     await runQueueOperation(async () => {
-      const current =
-        await assertBrowserQueueAccess();
+      const current = await assertBrowserQueueAccess();
 
       if (
         !intendedContext ||
         !sameScoreboardContext(
           intendedContext,
-          captureScoreboardContext(
-            scoreboardId,
-            current,
-          ),
+          captureScoreboardContext(scoreboardId, current),
         )
       ) {
-        throw new Error(
-          "The active match changed before " +
-          "submission.",
-        );
+        throw new Error("The active match changed before " + "submission.");
       }
 
       if (
@@ -1895,147 +1402,96 @@
         !currentStartGGSet ||
         currentSetId !== intendedSetId
       ) {
-        throw new Error(
-          "No matching Start.gg set is loaded.",
-        );
+        throw new Error("No matching Start.gg set is loaded.");
       }
 
       if (awaitingMatchLoad) {
-        throw new Error(
-          "The scoreboard is waiting for " +
-          "the next match.",
-        );
+        throw new Error("The scoreboard is waiting for " + "the next match.");
       }
 
-      const currentPlayers =
-        current.players;
+      const currentPlayers = current.players;
 
-      const leftScore = normalizeScore(
-        currentPlayers[0].score,
-      );
+      const leftScore = normalizeScore(currentPlayers[0].score);
 
-      const rightScore = normalizeScore(
-        currentPlayers[1].score,
-      );
+      const rightScore = normalizeScore(currentPlayers[1].score);
 
       if (leftScore === rightScore) {
         throw new Error(
-          "Match results cannot be submitted " +
-          "with a tied score.",
+          "Match results cannot be submitted " + "with a tied score.",
         );
       }
 
-      const submittedSetId =
-        currentSetId;
+      const submittedSetId = currentSetId;
 
-      if (
-        submittedSetIds.has(submittedSetId)
-      ) {
-        throw new Error(
-          "This match has already been submitted.",
-        );
+      if (submittedSetIds.has(submittedSetId)) {
+        throw new Error("This match has already been submitted.");
       }
 
-      const winnerIndex =
-        leftScore > rightScore ? 0 : 1;
+      const winnerIndex = leftScore > rightScore ? 0 : 1;
 
-      const loserIndex =
-        winnerIndex === 0 ? 1 : 0;
+      const loserIndex = winnerIndex === 0 ? 1 : 0;
 
-      const winnerPlayer =
-        currentPlayers[winnerIndex];
+      const winnerPlayer = currentPlayers[winnerIndex];
 
-      const loserPlayer =
-        currentPlayers[loserIndex];
+      const loserPlayer = currentPlayers[loserIndex];
 
-      const winnerId =
-        winnerPlayer.startId;
+      const winnerId = winnerPlayer.startId;
 
-      const loserId =
-        loserPlayer.startId;
+      const loserId = loserPlayer.startId;
 
       if (!winnerId || !loserId) {
         throw new Error(
-          "The current match is missing " +
-          "Start.gg entrant IDs.",
+          "The current match is missing " + "Start.gg entrant IDs.",
         );
       }
 
-      const loadedEntrantIds =
-        currentPlayers
-          .map((player) => player.startId)
-          .sort();
+      const loadedEntrantIds = currentPlayers
+        .map((player) => player.startId)
+        .sort();
 
       const expectedEntrantIds = (
-        isForcedReset(currentStartGGSet) &&
-        grandFinalResetContext
-          ? grandFinalResetContext.players.map(
-              (player) => player.startId,
-            )
-          : (
-              currentStartGGSet.slots ?? []
-            ).map(
-              (slot: any) =>
-                slot?.entrant?.id?.toString() ??
-                "",
+        isForcedReset(currentStartGGSet) && grandFinalResetContext
+          ? grandFinalResetContext.players.map((player) => player.startId)
+          : (currentStartGGSet.slots ?? []).map(
+              (slot: any) => slot?.entrant?.id?.toString() ?? "",
             )
       ).sort();
 
       if (
         expectedEntrantIds.length !== 2 ||
-        !loadedEntrantIds.every(
-          (id, index) =>
-            id === expectedEntrantIds[index],
-        )
+        !loadedEntrantIds.every((id, index) => id === expectedEntrantIds[index])
       ) {
         throw new Error(
-          "The scoreboard players no longer " +
-          "match the Start.gg set.",
+          "The scoreboard players no longer " + "match the Start.gg set.",
         );
       }
 
-      const winnerScore = normalizeScore(
-        winnerPlayer.score,
-      );
+      const winnerScore = normalizeScore(winnerPlayer.score);
 
-      const loserScore = normalizeScore(
-        loserPlayer.score,
-      );
+      const loserScore = normalizeScore(loserPlayer.score);
 
       const needsGrandFinalReset =
-        isGrandFinal(currentStartGGSet) &&
-        winnerPlayer.isLosersBracket;
+        isGrandFinal(currentStartGGSet) && winnerPlayer.isLosersBracket;
 
-      const submittingGrandFinalReset =
-        isGrandFinalReset(currentStartGGSet);
+      const submittingGrandFinalReset = isGrandFinalReset(currentStartGGSet);
 
-      const phaseGroupId =
-        getPhaseGroupId(currentStartGGSet);
+      const phaseGroupId = getPhaseGroupId(currentStartGGSet);
 
-      if (
-        needsGrandFinalReset &&
-        !phaseGroupId
-      ) {
+      if (needsGrandFinalReset && !phaseGroupId) {
         throw new Error(
-          "Unable to identify the Grand Finals " +
-          "phase group.",
+          "Unable to identify the Grand Finals " + "phase group.",
         );
       }
 
-      const resetContext:
-        GrandFinalResetContext | null =
-        needsGrandFinalReset
-          ? {
-              tournamentId,
-              phaseGroupId,
-              submittedSetId,
+      const resetContext: GrandFinalResetContext | null = needsGrandFinalReset
+        ? {
+            tournamentId,
+            phaseGroupId,
+            submittedSetId,
 
-              players:
-                clonePlayersForGrandFinalReset(
-                  currentPlayers,
-                ),
-            }
-          : null;
+            players: clonePlayersForGrandFinalReset(currentPlayers),
+          }
+        : null;
 
       const gameData: {
         winnerId: string;
@@ -2120,26 +1576,21 @@
 
       // Ensure the score did not change while
       // preparing the submission.
-      const latest =
-        await assertBrowserQueueAccess();
+      const latest = await assertBrowserQueueAccess();
 
       if (
         !sameScoreboardContext(
           intendedContext,
-          captureScoreboardContext(
-            scoreboardId,
-            latest,
-          ),
+          captureScoreboardContext(scoreboardId, latest),
         ) ||
         latest.players[0].score !== leftScore ||
         latest.players[1].score !== rightScore ||
-        latest.players[winnerIndex]
-          .isLosersBracket !==
-            winnerPlayer.isLosersBracket
+        latest.players[winnerIndex].isLosersBracket !==
+          winnerPlayer.isLosersBracket
       ) {
         throw new Error(
           "The score or match changed before " +
-          "submission. Review the current result.",
+            "submission. Review the current result.",
         );
       }
 
@@ -2147,65 +1598,49 @@
       // after an ambiguous Start.gg response.
       reportInDoubt = true;
 
-      const data = await startGGRequest(
-        query,
-        {
-          setId: submittedSetId,
-          winnerId,
-          gameData,
-        },
+      const data = await startGGRequest(query, {
+        setId: submittedSetId,
+        winnerId,
+        gameData,
+      });
+
+      const affectedSets = Array.isArray(data.reportBracketSet)
+        ? data.reportBracketSet
+        : [];
+
+      const reportedSet = affectedSets.find(
+        (setData: any) =>
+          getSetId(setData) === submittedSetId && Number(setData?.state) === 3,
       );
-
-      const affectedSets =
-        Array.isArray(data.reportBracketSet)
-          ? data.reportBracketSet
-          : [];
-
-      const reportedSet =
-        affectedSets.find(
-          (setData: any) =>
-            getSetId(setData) ===
-              submittedSetId &&
-            Number(setData?.state) === 3,
-        );
 
       if (!reportedSet) {
         throw new Error(
-          "Start.gg did not confirm completion " +
-          "of the submitted set.",
+          "Start.gg did not confirm completion " + "of the submitted set.",
         );
       }
 
       submittedSetIds.add(submittedSetId);
 
-      affectedSets.forEach(
-        (setData: any) => {
-          if (Number(setData?.state) === 3) {
-            const id = getSetId(setData);
+      affectedSets.forEach((setData: any) => {
+        if (Number(setData?.state) === 3) {
+          const id = getSetId(setData);
 
-            if (id) {
-              submittedSetIds.add(id);
-            }
+          if (id) {
+            submittedSetIds.add(id);
           }
-        },
-      );
+        }
+      });
 
-      lastLoadedGameId =
-        getGameId(currentStartGGSet) ||
-        lastLoadedGameId;
+      lastLoadedGameId = getGameId(currentStartGGSet) || lastLoadedGameId;
 
       if (submittingGrandFinalReset) {
         forcedGrandFinalResetSet = null;
 
-        await persistGrandFinalResetContext(
-          null,
-        );
+        await persistGrandFinalResetContext(null);
       }
 
       if (resetContext) {
-        await persistGrandFinalResetContext(
-          resetContext,
-        );
+        await persistGrandFinalResetContext(resetContext);
       }
 
       currentSetId = "";
@@ -2214,35 +1649,21 @@
       awaitingMatchLoad = true;
       nextMatchHasTBD = false;
 
-      queueOrderOverride =
-        queueOrderOverride.filter(
-          (setId) =>
-            !submittedSetIds.has(setId),
-        );
+      queueOrderOverride = queueOrderOverride.filter(
+        (setId) => !submittedSetIds.has(setId),
+      );
 
-      let remainingSets =
-        lastVisibleStreamSets.filter(
-          (setData) =>
-            !isCompletedSet(setData),
-        );
+      let remainingSets = lastVisibleStreamSets.filter(
+        (setData) => !isCompletedSet(setData),
+      );
 
-      const affectedSetsById =
-        new Map<string, any>(
-          affectedSets.map(
-            (setData: any) => [
-              getSetId(setData),
-              setData,
-            ],
-          ),
-        );
+      const affectedSetsById = new Map<string, any>(
+        affectedSets.map((setData: any) => [getSetId(setData), setData]),
+      );
 
-      remainingSets =
-        remainingSets.map(
-          (setData) =>
-            affectedSetsById.get(
-              getSetId(setData),
-            ) ?? setData,
-        );
+      remainingSets = remainingSets.map(
+        (setData) => affectedSetsById.get(getSetId(setData)) ?? setData,
+      );
 
       // Start.gg confirmed the report and
       // required reset state has been saved.
@@ -2250,24 +1671,16 @@
 
       if (resetContext) {
         try {
-          forcedGrandFinalResetSet =
-            await findGrandFinalResetSet(
-              affectedSets,
-            );
+          forcedGrandFinalResetSet = await findGrandFinalResetSet(affectedSets);
         } catch (error) {
           forcedGrandFinalResetSet = null;
 
           showError(error);
         }
 
-        remainingSets =
-          prioritizeGrandFinalReset(
-            remainingSets,
-          );
+        remainingSets = prioritizeGrandFinalReset(remainingSets);
 
-        await publishStreamQueue(
-          remainingSets,
-        );
+        await publishStreamQueue(remainingSets);
 
         if (forcedGrandFinalResetSet) {
           await advanceScoreboard();
@@ -2279,9 +1692,7 @@
         return;
       }
 
-      await publishStreamQueue(
-        remainingSets,
-      );
+      await publishStreamQueue(remainingSets);
 
       await retrieveStreamQueue();
     });
@@ -2289,19 +1700,12 @@
 
   // Scoreboard selection and subscriptions.
 
-  const getScoreboard = async (
-    event: Event,
-  ): Promise<void> => {
-    const select =
-      event.currentTarget as HTMLSelectElement;
+  const getScoreboard = async (event: Event): Promise<void> => {
+    const select = event.currentTarget as HTMLSelectElement;
 
     const selectedId = select.value;
 
-    if (
-      !selectedId ||
-      selectedId === scoreboardId ||
-      queueBusy
-    ) {
+    if (!selectedId || selectedId === scoreboardId || queueBusy) {
       return;
     }
 
@@ -2311,7 +1715,7 @@
       showError(
         new Error(
           "Review the unconfirmed result in " +
-          "Start.gg before changing scoreboards.",
+            "Start.gg before changing scoreboards.",
         ),
       );
 
@@ -2320,9 +1724,7 @@
 
     if (
       tournamentUrlDirty &&
-      !window.confirm(
-        "Discard the unsaved tournament URL?",
-      )
+      !window.confirm("Discard the unsaved tournament URL?")
     ) {
       select.value = scoreboardId;
 
@@ -2364,47 +1766,41 @@
   onMount(() => {
     isLoading = true;
 
-    const unsubscribeList =
-      subscribeScoreboards(
-        (updatedScoreboards) => {
-          if (destroyed) {
-            return;
-          }
-
-          scoreboards = updatedScoreboards;
-          isLoading = false;
-        },
-
-        (error) => {
-          isLoading = false;
-          showError(error);
-        },
-      );
-
-    const streamQueueInterval =
-      window.setInterval(() => {
-        if (
-          destroyed ||
-          !tournamentId ||
-          queueBusy ||
-          browserQueueLocked ||
-          reportInDoubt ||
-          tournamentUrlDirty
-        ) {
+    const unsubscribeList = subscribeScoreboards(
+      (updatedScoreboards) => {
+        if (destroyed) {
           return;
         }
 
-        void runQueueOperation(
-          retrieveStreamQueue,
-        );
-      }, 30000);
+        scoreboards = updatedScoreboards;
+        isLoading = false;
+      },
+
+      (error) => {
+        isLoading = false;
+        showError(error);
+      },
+    );
+
+    const streamQueueInterval = window.setInterval(() => {
+      if (
+        destroyed ||
+        !tournamentId ||
+        queueBusy ||
+        browserQueueLocked ||
+        reportInDoubt ||
+        tournamentUrlDirty
+      ) {
+        return;
+      }
+
+      void runQueueOperation(retrieveStreamQueue);
+    }, 30000);
 
     return () => {
       destroyed = true;
 
-      window.clearInterval(
-        streamQueueInterval,
-      );
+      window.clearInterval(streamQueueInterval);
 
       unsubscribeList();
 
@@ -2415,9 +1811,7 @@
 
 <div class="update">
   <div class="add-button">
-    <Link to="/manager">
-      Add/Edit Scoreboards
-    </Link>
+    <Link to="/manager">Add/Edit Scoreboards</Link>
   </div>
 
   {#if scoreboards.length >= 1}
@@ -2432,9 +1826,7 @@
           disabled={queueBusy}
           aria-label="Select a scoreboard"
         >
-          <option value="" disabled>
-            Select a scoreboard
-          </option>
+          <option value="" disabled> Select a scoreboard </option>
 
           {#each scoreboards as scoreboard}
             <option value={scoreboard.id}>
@@ -2451,8 +1843,7 @@
             value={tournamentUrl}
             on:input={editTournamentUrl}
             placeholder="Tournament URL"
-            disabled={queueBusy ||
-              browserQueueLocked}
+            disabled={queueBusy || browserQueueLocked}
             aria-label="Tournament URL"
           />
 
@@ -2460,10 +1851,8 @@
 
           <select
             value={gameInfo.title}
-            on:change={(event) =>
-              editGame("title", event)}
-            disabled={isTransitioning ||
-              browserQueueLocked}
+            on:change={(event) => editGame("title", event)}
+            disabled={isTransitioning || browserQueueLocked}
             aria-label="Game"
           >
             {#each games as game}
@@ -2478,10 +1867,8 @@
           <input
             type="text"
             value={gameInfo.round}
-            on:input={(event) =>
-              editGame("round", event)}
-            disabled={isTransitioning ||
-              browserQueueLocked}
+            on:input={(event) => editGame("round", event)}
+            disabled={isTransitioning || browserQueueLocked}
             class="round"
             aria-label="Tournament round"
           />
@@ -2492,11 +1879,8 @@
         <div class="menu-controls">
           <button
             type="button"
-            on:click={() =>
-              void requestStreamQueue()}
-            disabled={queueBusy ||
-              browserQueueLocked ||
-              reportInDoubt}
+            on:click={() => void requestStreamQueue()}
+            disabled={queueBusy || browserQueueLocked || reportInDoubt}
           >
             Retrieve Stream Queue
           </button>
@@ -2515,8 +1899,7 @@
 
           <button
             type="button"
-            on:click={() =>
-              void rotateStreamQueue()}
+            on:click={() => void rotateStreamQueue()}
             disabled={queueBusy ||
               browserQueueLocked ||
               reportInDoubt ||
@@ -2539,52 +1922,44 @@
 
     {#if scoreboardId && pendingSubmission}
       <div class="tbd-notice" role="status">
-        A tournament result is awaiting confirmation.
-        Scoring and queue operations are temporarily
-        locked.
+        A tournament result is awaiting confirmation. Scoring and queue
+        operations are temporarily locked.
       </div>
     {:else if scoreboardId && reportInDoubt}
       <div class="error-notice" role="alert">
-        The last result submission could not be fully
-        confirmed. Review the result and any Grand
-        Finals reset in Start.gg before reloading this
+        The last result submission could not be fully confirmed. Review the
+        result and any Grand Finals reset in Start.gg before reloading this
         page. Do not blindly resubmit the result.
       </div>
     {/if}
 
     {#if scoreboardId && grandFinalResetContext && awaitingMatchLoad}
       <div class="tbd-notice" role="status">
-        Grand Finals has been reset. The scoreboard is
-        waiting for Start.gg to populate the reset
-        match. The reset will automatically take
-        priority over all other queued matches.
+        Grand Finals has been reset. The scoreboard is waiting for Start.gg to
+        populate the reset match. The reset will automatically take priority
+        over all other queued matches.
       </div>
     {:else if scoreboardId && nextMatchHasTBD}
       <div class="tbd-notice" role="status">
-        The next match is still waiting on one or more
-        players to be determined. The scoreboard is
-        holding the current match and will advance
+        The next match is still waiting on one or more players to be determined.
+        The scoreboard is holding the current match and will advance
         automatically once both players are available.
       </div>
-    {:else if scoreboardId && awaitingMatchLoad}
+    {:else if scoreboardId && awaitingMatchLoad && !queueRequestFailed}
       <div class="tbd-notice" role="status">
-        Waiting for the next stream match. The stream
-        queue will continue updating automatically.
+        Waiting for the next stream match. The stream queue will continue
+        updating automatically.
       </div>
     {/if}
 
     {#if scoreboardId && grandFinalResetContext && !awaitingMatchLoad && currentSetId}
       <div class="reset-notice" role="status">
-        Grand Finals Reset is active. Queue rotation
-        is disabled until the reset results have been
-        submitted.
+        Grand Finals Reset is active. Queue rotation is disabled until the reset
+        results have been submitted.
       </div>
     {/if}
   {:else if !isLoading}
-    <p class="error">
-      No scoreboards found. Please create a
-      scoreboard first.
-    </p>
+    <p class="error">No scoreboards found. Please create a scoreboard first.</p>
   {/if}
 
   {#if errMsg}
@@ -2601,9 +1976,7 @@
     <div class="wrapper">
       <form on:submit={flushEdits}>
         <fieldset
-          disabled={isTransitioning ||
-            playerControlsLocked ||
-            reportInDoubt}
+          disabled={isTransitioning || playerControlsLocked || reportInDoubt}
         >
           <h3>Players:</h3>
 
@@ -2617,35 +1990,24 @@
             {#each sides as side}
               {#if side === 1}
                 <div class="control-buttons">
-                  <button
-                    type="button"
-                    on:click={clearScores}
-                  >
+                  <button type="button" on:click={clearScores}>
                     Clear Scores
                   </button>
 
-                  <button
-                    type="button"
-                    on:click={swapSides}
-                  >
+                  <button type="button" on:click={swapSides}>
                     Swap Sides
                   </button>
 
                   <button
                     type="button"
-                    on:click={() =>
-                      copyScene("scoreboard")}
+                    on:click={() => copyScene("scoreboard")}
                   >
                     Copy Scene
                   </button>
                 </div>
               {/if}
 
-              <div
-                class={side === 0
-                  ? "player-one"
-                  : "player-two"}
-              >
+              <div class={side === 0 ? "player-one" : "player-two"}>
                 <div
                   class={side === 0
                     ? "player-one-wrapper"
@@ -2659,11 +2021,7 @@
                         type="text"
                         value={players[side].teamName}
                         on:input={(event) =>
-                          editPlayer(
-                            side,
-                            "teamName",
-                            event,
-                          )}
+                          editPlayer(side, "teamName", event)}
                         aria-label={`Player ${side + 1} team`}
                       />
                     </div>
@@ -2675,11 +2033,7 @@
                         type="text"
                         value={players[side].playerName}
                         on:input={(event) =>
-                          editPlayer(
-                            side,
-                            "playerName",
-                            event,
-                          )}
+                          editPlayer(side, "playerName", event)}
                         aria-label={`Player ${side + 1} name`}
                       />
                     </div>
@@ -2693,11 +2047,7 @@
                             type="text"
                             value={teammate.name}
                             on:input={(event) =>
-                              editTeammate(
-                                side,
-                                index,
-                                event,
-                              )}
+                              editTeammate(side, index, event)}
                             aria-label={`Player ${side + 1} teammate ${index + 1}`}
                           />
                         {/each}
@@ -2711,12 +2061,7 @@
                         <input
                           type="number"
                           value={players[side].seed}
-                          on:input={(event) =>
-                            editPlayer(
-                              side,
-                              "seed",
-                              event,
-                            )}
+                          on:input={(event) => editPlayer(side, "seed", event)}
                           aria-label={`Player ${side + 1} seed`}
                         />
                       </div>
@@ -2728,29 +2073,19 @@
                           type="text"
                           value={players[side].pronouns}
                           on:input={(event) =>
-                            editPlayer(
-                              side,
-                              "pronouns",
-                              event,
-                            )}
+                            editPlayer(side, "pronouns", event)}
                           aria-label={`Player ${side + 1} pronouns`}
                         />
                       </div>
 
                       <div class="player-x-handle">
-                        <p>
-                          Twitter/Bsky (Exclude @):
-                        </p>
+                        <p>Twitter/Bsky (Exclude @):</p>
 
                         <input
                           type="text"
                           value={players[side].xHandle}
                           on:input={(event) =>
-                            editPlayer(
-                              side,
-                              "xHandle",
-                              event,
-                            )}
+                            editPlayer(side, "xHandle", event)}
                           aria-label={`Player ${side + 1} social handle`}
                         />
                       </div>
@@ -2761,13 +2096,8 @@
 
                       <input
                         type="checkbox"
-                        checked={players[side]
-                          .isLosersBracket}
-                        on:change={(event) =>
-                          setLosers(
-                            side,
-                            event,
-                          )}
+                        checked={players[side].isLosersBracket}
+                        on:change={(event) => setLosers(side, event)}
                         aria-label={`Player ${side + 1} losers bracket`}
                       />
                     </div>
@@ -2783,27 +2113,21 @@
                           min="0"
                           step="1"
                           value={players[side].score}
-                          on:change={(event) =>
-                            setScore(
-                              side,
-                              event,
-                            )}
+                          on:change={(event) => setScore(side, event)}
                           aria-label={`Player ${side + 1} score`}
                         />
 
                         {#if isTeams}
                           <button
                             type="button"
-                            on:click={() =>
-                              rotateTeammates(side)}
+                            on:click={() => rotateTeammates(side)}
                           >
                             Rotate
                           </button>
 
                           <button
                             type="button"
-                            on:click={() =>
-                              eliminatePlayer(side)}
+                            on:click={() => eliminatePlayer(side)}
                           >
                             Eliminate
                           </button>
@@ -2814,11 +2138,7 @@
                         <button
                           type="button"
                           class="plus"
-                          on:click={() =>
-                            updateScore(
-                              side,
-                              "+",
-                            )}
+                          on:click={() => updateScore(side, "+")}
                           aria-label={`Increment player ${side + 1} score`}
                         >
                           +
@@ -2827,11 +2147,7 @@
                         <button
                           type="button"
                           class="minus"
-                          on:click={() =>
-                            updateScore(
-                              side,
-                              "-",
-                            )}
+                          on:click={() => updateScore(side, "-")}
                           aria-label={`Decrement player ${side + 1} score`}
                         >
                           -
@@ -2841,17 +2157,14 @@
                   </div>
 
                   <div class="player-location">
-                    <label for={`country-${side}`}>
-                      Country:
-                    </label>
+                    <label for={`country-${side}`}> Country: </label>
 
                     <input
                       id={`country-${side}`}
                       type="search"
                       list="country-options"
                       value={countryLabel(players[side].country)}
-                      on:change={(event) =>
-                        changeCountry(side, event)}
+                      on:change={(event) => changeCountry(side, event)}
                       placeholder="Search country..."
                     />
 
@@ -2862,13 +2175,9 @@
                     <select
                       id={`subdivision-${side}`}
                       value={players[side].state ?? ""}
-                      disabled={
-                        !getSubdivisionOptions(
-                          players[side].country,
-                        ).length
-                      }
-                      on:change={(event) =>
-                        changeSubdivision(side, event)}
+                      disabled={!getSubdivisionOptions(players[side].country)
+                        .length}
+                      on:change={(event) => changeSubdivision(side, event)}
                     >
                       <option value="">None</option>
 
@@ -2892,32 +2201,22 @@
             {#each sides as side}
               {#if side === 1}
                 <div class="control-buttons">
-                  <button
-                    type="button"
-                    on:click={swapCommentatorSides}
-                  >
+                  <button type="button" on:click={swapCommentatorSides}>
                     Swap Sides
                   </button>
 
                   <button
                     type="button"
-                    on:click={() =>
-                      copyScene("commentators")}
+                    on:click={() => copyScene("commentators")}
                   >
                     Copy Scene
                   </button>
                 </div>
               {/if}
 
-              <div
-                class={side === 0
-                  ? "commentator-one"
-                  : "commentator-two"}
-              >
+              <div class={side === 0 ? "commentator-one" : "commentator-two"}>
                 <p>
-                  {side === 0
-                    ? "Left"
-                    : "Right"}
+                  {side === 0 ? "Left" : "Right"}
                   Commentator:
                 </p>
 
@@ -2933,11 +2232,7 @@
                       type="text"
                       value={commentators[side].teamName}
                       on:input={(event) =>
-                        editCommentator(
-                          side,
-                          "teamName",
-                          event,
-                        )}
+                        editCommentator(side, "teamName", event)}
                       aria-label={`Commentator ${side + 1} team`}
                     />
                   </div>
@@ -2947,32 +2242,21 @@
 
                     <input
                       type="text"
-                      value={commentators[side]
-                        .commentatorName}
+                      value={commentators[side].commentatorName}
                       on:input={(event) =>
-                        editCommentator(
-                          side,
-                          "commentatorName",
-                          event,
-                        )}
+                        editCommentator(side, "commentatorName", event)}
                       aria-label={`Commentator ${side + 1} name`}
                     />
                   </div>
 
                   <div class="x-handle">
-                    <p>
-                      Twitter/Bsky (Exclude @):
-                    </p>
+                    <p>Twitter/Bsky (Exclude @):</p>
 
                     <input
                       type="text"
                       value={commentators[side].xHandle}
                       on:input={(event) =>
-                        editCommentator(
-                          side,
-                          "xHandle",
-                          event,
-                        )}
+                        editCommentator(side, "xHandle", event)}
                       aria-label={`Commentator ${side + 1} social handle`}
                     />
                   </div>
@@ -3027,7 +2311,6 @@
     background: #eb0405;
     color: white;
   }
-
 
   button:disabled {
     opacity: 0.5;
