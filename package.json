@@ -25,6 +25,6 @@
     "debounce": "^2.2.0",
     "firebase": "^11.0.1",
     "svelte-routing": "^2.13.0",
-    "svelte-svg-flags": "file:../svelte-svg-flags/svelte-svg-flags-0.0.3.tgz"
+    "svelte-svg-flags": "^0.0.4"
   }
 }

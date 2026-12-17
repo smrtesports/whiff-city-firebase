@@ -1116,13 +1116,10 @@ svelte-routing@^2.13.0:
   resolved "https://registry.yarnpkg.com/svelte-routing/-/svelte-routing-2.13.0.tgz#d8215a55491e32203d4eaeda20b313dd257bdce7"
   integrity sha512-/NTxqTwLc7Dq306hARJrH2HLXOBtKd7hu8nxgoFDlK0AC4SOKnzisiX/9m8Uksei1QAWtlAEdF91YphNM8iDMg==
 
-"svelte-svg-flags@file:../svelte-svg-flags/svelte-svg-flags-0.0.1.tgz":
-  version "0.0.1"
-  resolved "file:../svelte-svg-flags/svelte-svg-flags-0.0.1.tgz#2bc7e579c27d2be6920e3e0ac9b534ac0a8a8d03"
-
-"svelte-svg-flags@file:../svelte-svg-flags/svelte-svg-flags-0.0.3.tgz":
-  version "0.0.3"
-  resolved "file:../svelte-svg-flags/svelte-svg-flags-0.0.3.tgz#1f2dfedc5f6570f000d54b455c3d461f61bf5faf"
+svelte-svg-flags@^0.0.4:
+  version "0.0.4"
+  resolved "https://registry.yarnpkg.com/svelte-svg-flags/-/svelte-svg-flags-0.0.4.tgz#982dbd2333f8b4b7912ce1ee703e4e81947c18b4"
+  integrity sha512-v4t0II2lCoGl21oW7tg0XIwpOxnC9ODWV+azIhRxwRoabtmx811MwdWQjJcJ4e+BALBxPjP0puwL6e0PHISvGA==
 
 svelte@^5.57.1:
   version "5.61.0"
