@@ -1,16 +1,18 @@
 <script lang="ts">
   import { getDatabase, onValue, ref } from "firebase/database";
   import { afterUpdate, onMount } from "svelte";
+  import { Flag } from "svelte-svg-flags";
   import { games } from "../utils/data";
   import { firebase } from "../utils/firebase";
+  import { normalizePlayers } from "../utils/scoreboardState";
   import type { GameInfo, Player } from "../utils/types";
 
   export let id: string;
+
   let players: Player[];
   let gameInfo: GameInfo;
   let isTeams: boolean = false;
 
-  // Bind both outer .player and inner .player-inner
   let leftPlayerEl: HTMLSpanElement;
   let rightPlayerEl: HTMLSpanElement;
   let leftPlayerInner: HTMLSpanElement;
@@ -26,8 +28,10 @@
       if (!wrapperEl || !innerEl) return;
 
       wrapperEl.style.maxWidth = `${maxWidth}px`;
+
       const actualWidth = innerEl.offsetWidth;
       const scale = Math.min(maxWidth / actualWidth, 1);
+
       innerEl.style.transform = `scale(${scale})`;
       innerEl.style.transformOrigin = `${direction} center`;
     });
@@ -37,7 +41,9 @@
     const gameWidth: number | undefined = games.find(
       (x) => x.data === gameInfo.title,
     )?.width;
+
     if (!gameWidth) return;
+
     resizeText(leftPlayerEl, leftPlayerInner, gameWidth, "left");
     resizeText(rightPlayerEl, rightPlayerInner, gameWidth, "right");
   };
@@ -45,13 +51,30 @@
   onMount(() => {
     const database = getDatabase(firebase);
     const reference = ref(database, `/scoreboards/${id}`);
-    onValue(reference, (res) => {
+
+    return onValue(reference, (res) => {
       const data = res.val();
-      players = data.players;
+
+      if (!data) {
+        players = [];
+        return;
+      }
+
+      try {
+        players = normalizePlayers(data.players);
+      } catch (error) {
+        players = [];
+        console.error("Invalid scoreboard players:", error);
+        return;
+      }
+
       gameInfo = data.gameInfo;
       isTeams = data.isTeams;
+
       setTimeout(() => {
-        resizeAllText();
+        if (players.length && gameInfo) {
+          resizeAllText();
+        }
       }, 0);
     });
   });
@@ -65,21 +88,52 @@
 
 {#if players?.length && gameInfo}
   <div class="scoreboard {gameInfo.title}">
-    <div class="tournament-round {gameInfo.title}">
-      <p>
-        {gameInfo.round}
-      </p>
+    <div class="round-anchor">
+      {#if players[0].country}
+        <span class="player-flags left-flags">
+          <Flag country={players[0].country} width={32} />
+
+          {#if players[0].state}
+            <Flag
+              country={players[0].country}
+              state={players[0].state}
+              width={32}
+            />
+          {/if}
+        </span>
+      {/if}
+
+      <div class="tournament-round {gameInfo.title}">
+        <p>{gameInfo.round}</p>
+      </div>
+
+      {#if players[1].country}
+        <span class="player-flags right-flags">
+          <Flag country={players[1].country} width={32} />
+
+          {#if players[1].state}
+            <Flag
+              country={players[1].country}
+              state={players[1].state}
+              width={32}
+            />
+          {/if}
+        </span>
+      {/if}
     </div>
+
     <div class="wrapper">
       <div class="left-player {gameInfo.title}">
         <div class="score">
           <span class="score-inner">{players[0].score}</span>
         </div>
+
         <div class="player-info">
           <span class="player" bind:this={leftPlayerEl}>
             <span class="player-inner" bind:this={leftPlayerInner}>
               <span class="team">{players[0].teamName}</span>
               {players[0].playerName}
+
               {#if players[0].isLosersBracket}
                 <span class="losers-bracket">[L]</span>
               {/if}
@@ -87,23 +141,27 @@
           </span>
         </div>
       </div>
+
       <div class="right-player {gameInfo.title}">
         <div class="player-info">
           <span class="player" bind:this={rightPlayerEl}>
             <span class="player-inner" bind:this={rightPlayerInner}>
               <span class="team">{players[1].teamName}</span>
               {players[1].playerName}
+
               {#if players[1].isLosersBracket}
                 <span class="losers-bracket">[L]</span>
               {/if}
             </span>
           </span>
         </div>
+
         <div class="score">
           <span class="score-inner">{players[1].score}</span>
         </div>
       </div>
     </div>
+
     {#if !isTeams}
       <div class="left-player-details {gameInfo.title}">
         {#if players[0].seed && players[0].seed > 0}
@@ -111,28 +169,33 @@
             Seed: #{players[0].seed}
           </div>
         {/if}
+
         {#if players[0].pronouns && players[0].pronouns.length}
           <div class="pronouns">
             {players[0].pronouns}
           </div>
         {/if}
+
         {#if players[0].xHandle.length}
           <div class="x-handle">
             <span class="at-tag">@</span>{players[0].xHandle}
           </div>
         {/if}
       </div>
+
       <div class="right-player-details {gameInfo.title}">
         {#if players[1].xHandle.length}
           <div class="x-handle">
             <span class="at-tag">@</span>{players[1].xHandle}
           </div>
         {/if}
+
         {#if players[1].pronouns && players[1].pronouns.length}
           <div class="pronouns">
             {players[1].pronouns}
           </div>
         {/if}
+
         {#if players[1].seed && players[1].seed > 0}
           <div class="seed">
             Seed: #{players[1].seed}
@@ -140,17 +203,21 @@
         {/if}
       </div>
     {/if}
+
     {#if isTeams && players[0].teammates && players[1].teammates}
       <div class="left-team team-info">
         <h4>Teammates:</h4>
+
         {#each players[0].teammates as player}
           <p class="player {player.isEliminated && 'eliminated'}">
             {player.name || "&nbsp;"}
           </p>
         {/each}
       </div>
+
       <div class="right-team team-info">
         <h4>Teammates:</h4>
+
         {#each players[1].teammates as player}
           <p class="player {player.isEliminated && 'eliminated'}">
             {player.name || "&nbsp;"}
@@ -163,6 +230,7 @@
 
 <style>
   @import url("https://fonts.googleapis.com/css2?family=Oxanium:wght@200..800&display=swap");
+
   .scoreboard {
     max-width: 1700px;
     width: 100%;
@@ -173,6 +241,7 @@
     font-size: 30px;
     position: relative;
   }
+
   .left-player-details {
     position: absolute;
     top: 110px;
@@ -183,10 +252,12 @@
     grid-template-rows: 1fr 1fr;
     grid-gap: 5px;
   }
+
   .left-player-details.avatar {
     top: 103px;
     left: 175px;
   }
+
   .right-player-details.avatar {
     top: 103px;
     right: 105px;
@@ -196,6 +267,7 @@
     top: 110px;
     left: 120px;
   }
+
   .right-player-details {
     position: absolute;
     top: 110px;
@@ -214,17 +286,21 @@
     grid-template-columns: repeat(4, 125px);
     grid-template-rows: 1fr;
   }
+
   .left-player-details.tekken8,
   .right-player-details.tekken8 {
     top: 120px;
   }
+
   .left-player-details.xxko,
   .right-player-details.xxko {
     top: 135px;
   }
+
   .left-player-details.xxko {
     left: 200px;
   }
+
   .right-player-details.xxko {
     right: 130px;
   }
@@ -258,6 +334,7 @@
   .left-player-details.llb {
     left: 90px;
   }
+
   .right-player-details.llb {
     right: 20px;
   }
@@ -269,6 +346,7 @@
   .left-player-details.arms {
     left: 160px;
   }
+
   .right-player-details.arms {
     right: 90px;
   }
@@ -333,6 +411,7 @@
   .right-player-details.bbcf .seed {
     grid-column: 4;
   }
+
   .right-player-details.ggst .pronouns,
   .right-player-details.arms .pronouns,
   .right-player-details.nidhogg .pronouns,
@@ -401,8 +480,8 @@
   }
 
   .left-player-details .seed,
-  .right-player-details .seed,
   .left-player-details .pronouns,
+  .right-player-details .seed,
   .right-player-details .pronouns {
     padding: 4px 8px;
   }
@@ -422,6 +501,7 @@
   .scoreboard.xxko .tournament-round {
     height: 38px;
   }
+
   .scoreboard.tokon .tournament-round {
     height: 34px;
   }
@@ -430,9 +510,11 @@
     font-size: 20px;
     color: #fff;
   }
+
   .scoreboard .tournament-round p {
     margin-top: 10px;
   }
+
   .scoreboard.bbcf .tournament-round p,
   .scoreboard.xxko .tournament-round p,
   .scoreboard.tokon .tournament-round p,
@@ -444,7 +526,7 @@
     width: 180px;
   }
 
-  .scoreboard.vf5 .tournament-round {
+  .scoreboard.vf5 .round-anchor {
     margin-top: 150px;
   }
 
@@ -453,7 +535,7 @@
     top: 130px;
   }
 
-  .scoreboard.arms .tournament-round {
+  .scoreboard.arms .round-anchor {
     margin-top: 130px;
   }
 
@@ -462,20 +544,24 @@
   .right-player {
     display: grid;
   }
+
   .wrapper {
     width: 100%;
     grid-template-columns: 1fr 1fr;
     margin-right: 200px;
     padding: 0 50px 0 25px;
   }
+
   .left-player,
   .right-player {
     width: 100%;
   }
+
   .left-player {
     grid-template-columns: 1fr 6fr;
     margin-right: 25px;
   }
+
   .left-player.sf6 {
     grid-template-columns: 1fr 8fr;
     grid-gap: 65px;
@@ -490,6 +576,7 @@
   .left-player.llb .player-info {
     margin-right: 275px;
   }
+
   .right-player.llb .player-info {
     margin-left: 275px;
   }
@@ -501,6 +588,7 @@
   .left-player.sf6 .player-info {
     margin-right: 220px;
   }
+
   .right-player {
     grid-template-columns: 6fr 1fr;
     margin-left: 27px;
@@ -509,9 +597,11 @@
   .right-player.sf6 .player-info {
     padding-left: 15px;
   }
+
   .left-player.vf5 .player-info {
     margin-right: 65px;
   }
+
   .right-player.vf5 .player-info {
     margin-left: 65px;
   }
@@ -519,28 +609,36 @@
   .left-player.arms .player-info {
     margin-right: 200px;
   }
+
   .right-player.arms .player-info {
     margin-left: 200px;
   }
+
   .right-player.sf6 {
     grid-gap: 65px;
     grid-template-columns: 8fr 1fr;
   }
+
   .right-player.tekken8 {
     grid-template-columns: 8fr 1fr;
   }
+
   .left-player.tekken8 .player-info {
     margin-right: 230px;
   }
+
   .right-player.sf6 .player-info {
     margin-left: 220px;
   }
+
   .right-player.tekken8 .player-info {
     margin-left: 230px;
   }
+
   .score-inner {
     display: block;
   }
+
   .player-info .player {
     display: flex;
     justify-content: flex-start;
@@ -550,18 +648,21 @@
   .right-player .player {
     justify-content: flex-end;
   }
+
   .left-player .player-info .player .player-inner {
     display: inline-block;
     transform-origin: left center;
     white-space: nowrap;
     align-self: flex-start;
   }
+
   .right-player .player-info .player .player-inner {
     display: inline-block;
     transform-origin: right center;
     white-space: nowrap;
     align-self: flex-end;
   }
+
   .right-player.ggst .player-info .player-inner,
   .right-player.sf33s .player-info .player-inner,
   .right-player.ki .player-info .player-inner,
@@ -570,6 +671,7 @@
   .right-player.st .player-info .player-inner {
     margin-right: -110px;
   }
+
   .right-player.xxko .player-info .player-inner,
   .right-player.samsho .player-info .player-inner,
   .right-player.dbfz .player-info .player-inner {
@@ -579,23 +681,28 @@
   .right-player.uni2 .player-info .player-inner {
     margin-right: -110px;
   }
+
   .left-player.dbfz .player-info {
     padding-right: 100px;
   }
+
   .left-player .player-info {
     text-align: left;
     padding-left: 15px;
   }
+
   .right-player .player-info {
     text-align: right;
     padding-right: 15px;
   }
+
   .score {
     position: relative;
     background: none;
     padding-left: -15px;
     color: #fff;
   }
+
   .left-player .score::before {
     position: absolute;
     content: " ";
@@ -625,6 +732,7 @@
     position: relative;
     color: #302d59;
   }
+
   .left-player .player-info::before {
     position: absolute;
     top: 0;
@@ -636,12 +744,15 @@
     transform: skewX(30deg);
     z-index: -1;
   }
+
   .left-player.cotw .player-info {
     margin-right: 150px;
   }
+
   .left-player.tokon {
     margin-left: 320px;
   }
+
   .right-player.cotw .player-info {
     margin-left: 150px;
   }
@@ -651,6 +762,7 @@
     padding-right: 40px;
     padding-left: 40px;
   }
+
   .right-player.cotw .score {
     margin-right: 120px;
     padding-right: 40px;
@@ -660,11 +772,13 @@
   .left-player .player-info .team {
     color: #522aff;
   }
+
   .right-player .player-info {
     position: relative;
     background: none;
     color: #fff;
   }
+
   .right-player .player-info::before {
     position: absolute;
     top: 0;
@@ -676,51 +790,65 @@
     transform: skewX(-30deg);
     z-index: -1;
   }
+
   .right-player .team {
     color: #ffe500;
   }
+
   .left-player .losers-bracket {
     color: #215c35;
   }
+
   .right-player .losers-bracket {
     color: #86efac;
   }
-  .tournament-round {
+
+  .round-anchor {
     position: absolute;
     z-index: 2;
     top: 0;
     left: 50%;
     transform: translateX(-30%);
+  }
+
+  .tournament-round {
     width: 225px;
     height: 45px;
     background: #14966b;
     clip-path: polygon(0% 100%, 15% 0%, 85% 0%, 100% 100%);
     overflow: hidden;
   }
+
   .left-player.bbcf {
     margin-left: 300px;
   }
+
   .right-player.bbcf .score {
     margin-right: 300px;
     padding-right: 45px;
     padding-left: 45px;
   }
+
   .left-player.gbvs .score {
     margin-left: 200px;
     padding-left: 20px;
     padding-right: 20px;
   }
+
   .left-player.gbvs .player-info {
     margin-right: 215px;
   }
+
   .left-player.avatar {
     margin-left: 110px;
   }
+
   .right-player.avatar .score {
     margin-right: 100px;
     padding-right: 45px;
     padding-left: 45px;
   }
+
   .left-player.avatar .score,
   .left-player.tokon .score {
     padding-right: 45px;
@@ -751,24 +879,58 @@
     position: absolute;
     top: 120px;
   }
+
   .team-info h4,
   .team-info p {
     margin: 0;
     padding: 0;
   }
 
-  .team-info h4 {
-    background-color: #522aff;
-    color: #fff;
-  }
   .left-team {
     left: 0;
   }
+
   .right-team {
     right: -80px;
   }
+
   .team-info p.eliminated {
     background: #575b57;
     color: #fff;
+  }
+
+  .player-flags {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .left-flags {
+    right: calc(100% + 8px);
+  }
+
+  .right-flags {
+    left: calc(100% + 8px);
+    flex-direction: row-reverse;
+  }
+
+  .player-flags:empty {
+    display: none;
+  }
+
+  .player-flags :global(img) {
+    display: block;
+    width: 32px;
+    height: auto;
+    max-height: 30px;
+    object-fit: contain;
+    border: 1px solid #302d59;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 45%);
+    box-sizing: border-box;
+    flex-shrink: 0;
   }
 </style>

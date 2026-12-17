@@ -43,6 +43,10 @@ export const streamQueueQuery = `
                   type
                 }
                 genderPronoun
+                location {
+                  country
+                  state
+                }
               }
             }
           }
@@ -99,6 +103,10 @@ export const phaseGroupSetsQuery = `
                     type
                   }
                   genderPronoun
+                  location {
+                    country
+                    state
+                  }
                 }
               }
             }
@@ -116,4 +124,3 @@ export const phaseGroupSetsQuery = `
     }
   }
 `;
-

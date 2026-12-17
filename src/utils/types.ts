@@ -9,6 +9,8 @@ export interface Player {
   startId: string;
   teammates: Teammate[] | undefined;
   xHandle: string;
+  country?: string;
+  state?: string;
 }
 
 export interface Commentator {
@@ -183,3 +185,4 @@ export interface Queue {
   streamName: string;
   queue: QueuedMatch[];
 }
+

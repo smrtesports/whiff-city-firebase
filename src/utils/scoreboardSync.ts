@@ -1,4 +1,5 @@
 import type { Unsubscribe } from "firebase/database";
+import type { PlayerLocation } from "./playerLocation";
 
 import {
   subscribeScoreboard,
@@ -17,6 +18,7 @@ import {
 
 import {
   setPlayerScore,
+  setPlayerLocation,
   setPlayerLosersStatus,
   updateTeammateName,
   rotateTeamPlayer,
@@ -291,6 +293,35 @@ export class ScoreboardSync {
           side,
           field,
           value,
+        ),
+    });
+  }
+
+  public editPlayerLocation(
+    side: PlayerSide,
+    location: PlayerLocation,
+  ): void {
+    const context = this.getContext();
+
+    this.schedule({
+      key: `players/${side}/location`,
+      context,
+
+      apply: (scoreboard) =>
+        this.patchPlayer(
+          scoreboard,
+          side,
+          (player) => ({
+            ...player,
+            ...location,
+          }),
+        ),
+
+      write: () =>
+        setPlayerLocation(
+          context,
+          side,
+          location,
         ),
     });
   }

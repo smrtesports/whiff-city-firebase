@@ -6,6 +6,10 @@ import {
 } from "firebase/database";
 
 import { firebase } from "./firebase";
+import {
+  normalizeLocation,
+  type PlayerLocation,
+} from "./playerLocation";
 
 import {
   assertNoPendingSubmission,
@@ -175,6 +179,24 @@ export const setPlayerScore = async (
   );
 };
 
+export const setPlayerLocation = async (
+  context: ScoreboardContext,
+  side: PlayerSide,
+  location: PlayerLocation,
+): Promise<Scoreboard> => {
+  return mutatePlayer(
+    context,
+    side,
+    (player) => ({
+      ...player,
+      ...normalizeLocation(
+        location.country,
+        location.state,
+      ),
+    }),
+  );
+};
+
 export const setPlayerLosersStatus = async (
   context: ScoreboardContext,
   side: PlayerSide,
@@ -259,6 +281,8 @@ export const rotateTeamPlayer = async (
       return {
         ...player,
         playerName: nextPlayer.name,
+        country: "",
+        state: "",
         teammates,
       };
     },
